@@ -1,4 +1,4 @@
-# SWD Programmer
+# SWD-Probe
 
 A Tildagon (EMF Camp 2024 badge) app that turns the badge into an SWD programmer and debugger
 for Raspberry Pi **RP2040** and **RP2350** boards. It flashes `.uf2` and `.bin` files, reads and
@@ -79,7 +79,7 @@ for f in __init__.py app.py ui.py tile.py tiles.py filepicker.py leds.py pinchec
 done
 ```
 
-then reset the badge and open **SWD Programmer** from the menu. The app also works from the app
+then reset the badge and open **SWD-Probe** from the menu. The app also works from the app
 store layout (`tildagon.toml`, `metadata.json`).
 
 Put `.uf2` and `.bin` files on the SD card (or the badge's flash) and choose them from the Files tile.

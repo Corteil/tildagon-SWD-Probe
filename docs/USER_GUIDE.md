@@ -1,4 +1,4 @@
-# SWD Programmer: user guide
+# SWD-Probe: user guide
 
 This guide covers wiring a board to the badge, connecting, flashing, looking inside the chip,
 using the serial terminal, and what to do when something goes wrong. For how the app works,
@@ -62,7 +62,7 @@ Some actions that change or erase things need **a second OK** to confirm: the ro
 ## First connection
 
 1. Power the target and make sure the wires are in place.
-2. Open **SWD Programmer** from the badge menu.
+2. Open **SWD-Probe** from the badge menu.
 3. Scroll to the **Connect** tile, press OK, then OK on the first row (`Connect`).
 4. The pop-up says `Connected: RP2350` (or RP2040), the first row becomes `Disconnect`, and the top line
    shows the chip and `running`.

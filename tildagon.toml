@@ -1,5 +1,5 @@
 [app]
-name = "SWD Programmer"
+name = "SWD-Probe"
 category = "Apps"
 
 [entry]
@@ -8,6 +8,6 @@ class = "SWDApp"
 [metadata]
 author = "Corteil"
 license = "MIT"
-url = "https://github.com/Corteil/swd_hexpansion"
+url = "https://github.com/Corteil/tildagon-SWD-Probe"
 description = "SWD programmer and debugger for RP2040 and RP2350 boards: connect, flash .uf2/.bin, memory, core control, UART terminal with recording, rescue."
 version = "1"

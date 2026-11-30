@@ -1,5 +1,5 @@
 {
-    "name": "SWD Programmer",
+    "name": "SWD-Probe",
     "category": "Apps",
     "author": "Corteil",
     "description": "SWD programmer and debugger for RP2040 and RP2350 boards: connect, flash .uf2/.bin, memory, core control, UART terminal with recording, rescue.",
