@@ -3,8 +3,8 @@
 Plan, 2026-12-16. **Step 1 done 2026-12-17:** Pin check and Connect on the dev Space Unicorn gave signature 1E 93 0B, fuses E2 / DF / FF, lock FF.
 **Step 2 done 2026-12-17:** the backup's flash file equals firmware 3.0's `main.hex` over all 8192 bytes.
 **Step 3 flashing done 2026-12-17:** firmware 2.2, then 3.0, flashed from the badge; a backup after each equals its hex file over
-all 8192 bytes. Still to do: the register tests (`test_registers.py`) with the board back in a slot, and the failed pattern on
-the real LEDs.
+all 8192 bytes, and `test_registers.py` passes 164/164 with the board back in a slot. Still to see: the failed pattern on the
+real LEDs.
 
 Found in that backup: EEPROM byte 0, the firmware's "settings are valid" marker, was C5 instead of 5E, and
 byte 0x0EF was FE. The Space Unicorn runs with brown-out detection off (high fuse DF), which is known to let
