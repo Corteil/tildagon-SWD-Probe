@@ -13,6 +13,12 @@ STEP = 256   # bytes read per generator step, so the screen keeps moving
 FW_TEXT = b"SpaceUnicorn fw "
 BIGGEST = 8 << 10   # flash of the largest chip here, for looking at a file with none connected
 BACKUP, ERASE, WRITE, VERIFY, DONE = range(5)   # stages of AVR.run()
+# The only fuses this app ever writes: (name, low, high, extended)
+PRESETS = (("8 MHz", 0xE2, 0xDF, 0xFF),                    # the Space Unicorn as built
+           ("8 MHz, brown-out", 0xE2, 0xDD, 0xFF),         # held in reset under 2.7 V: guards the EEPROM
+           ("8 MHz, bootloader", 0xE2, 0xDF, 0xFE),        # may write its own flash
+           ("Both", 0xE2, 0xDD, 0xFE))
+BROWN_OUT = {7: "off", 6: "1.8 V", 5: "2.7 V", 4: "4.3 V"}
 
 
 def backup_folders():
@@ -25,6 +31,34 @@ def backup_folders():
     except OSError:
         pass
     return folders
+
+
+def fuses_safe(low, high, ext):
+    """False for anything that could shut ISP out, which only a high-voltage programmer can undo:
+    RSTDISBL or DWEN set, SPIEN cleared, or a clock the board may not have."""
+    return high & 0xE0 == 0xC0 and low & 0x0F == 0x02
+
+
+def explain(low, high, ext):
+    """What an ATtiny85's fuses mean, in three short lines."""
+    if low & 0x0F == 0x02:
+        clock = "8 MHz" if low & 0x80 else "1 MHz (8 / 8)"
+    else:
+        clock = "other source"
+    return ["clock " + clock, "brown-out " + BROWN_OUT.get(high & 7, "?"),
+            "self-program " + ("off" if ext & 1 else "on")]
+
+
+def settings_file(path):
+    """The EEPROM file that belongs to a backup's flash file, or None."""
+    if path and path.endswith("_flash.hex"):
+        p = path[:-len("_flash.hex")] + "_eeprom.hex"
+        try:
+            os.stat(p)
+            return p
+        except OSError:
+            pass
+    return None
 
 
 def firmware_folder():
@@ -64,7 +98,8 @@ def about(path):
         image, lo, hi = load(path, BIGGEST)
     except (OSError, ihex.HexError):
         return None   # the verdict says what is wrong
-    return ["%d bytes to flash" % (hi - lo), firmware_name(image) or "unknown firmware"]
+    return ["%d bytes%s" % (hi - lo, " + settings" if settings_file(path) else " to flash"),
+            firmware_name(image) or "unknown firmware"]
 
 
 def _makedirs(path):
@@ -106,7 +141,13 @@ class AVR:
 
     def check(self, path):
         """Could this file be flashed to this chip? Raises with the reason if not."""
-        load(path, self.target.flash_size)
+        self._images(path)
+
+    def _images(self, path):
+        """(flash image, EEPROM image or None). A backup brings its EEPROM along."""
+        flash = load(path, self.target.flash_size)[0]
+        e = settings_file(path)
+        return flash, ihex.read(e, self.target.eeprom_size)[0] if e else None
 
     def here(self):
         """A chip that came loose or lost step reads as plausible rubbish: ask who it is again."""
@@ -135,11 +176,37 @@ class AVR:
         cmd(0x4C, addr >> 9, addr >> 1 & 0xFF)
         self._ready(5)
 
+    def write_eeprom(self, addr, b):
+        self.isp.cmd(0xC0, addr >> 8, addr & 0xFF, b)
+        self._ready(5)
+
+    def write_fuses(self, low, high, ext):
+        """Write the fuses that differ, and read them back. They take effect when the chip is let go."""
+        if not fuses_safe(low, high, ext):
+            raise ISPError("Refused: could lock the chip")
+        self.here()
+        want, now = (low, high, ext), self.isp.fuses()
+        self.leds.hold(WRITING, True)
+        try:
+            for op, new, old in zip((0xA0, 0xA8, 0xA4), want, now):
+                if new != old:
+                    self.isp.cmd(0xAC, op, 0, new)
+                    self._ready(10)
+        finally:
+            self.leds.hold(WRITING, False)
+        self.here()
+        got = self.isp.fuses()
+        if got[:3] != want:
+            raise ISPError("Fuses read back %02X %02X %02X" % got[:3])
+        return got
+
     def run(self, path, folders, stamp):
-        """Generator yielding (stage, fraction): back up, erase, write, verify, DONE. Blue is lit
+        """Generator yielding (stage, fraction): back up, erase, write, verify, DONE. A backup's flash
+        file puts its EEPROM back too. Blue is lit
         while the chip is being changed; stopping between ERASE and VERIFY leaves it half written."""
         t = self.target
-        image = load(path, t.flash_size)[0]
+        image, settings = self._images(path)   # both read before anything is erased
+        total = t.flash_size + (t.eeprom_size if settings else 0)
         yield BACKUP, 0.0
         for what, frac in self.backup(folders, stamp):
             if isinstance(frac, str):
@@ -157,17 +224,25 @@ class AVR:
                 data = image[a:a + page]
                 if any([b != 0xFF for b in data]):   # blank pages are already FF
                     self.write_page(a, data)
-                    yield WRITE, (a + page) / t.flash_size
+                    yield WRITE, (a + page) / total
+            for a in range(t.eeprom_size if settings else 0):
+                if settings[a] != 0xFF:
+                    self.write_eeprom(a, settings[a])
+                if a % 16 == 15:
+                    yield WRITE, (t.flash_size + a + 1) / total
             self.here()
         finally:
             self.leds.hold(WRITING, False)
-        for a in range(0, t.flash_size, STEP):
-            got = self.read_flash(a, STEP)
-            if got != bytes(image[a:a + STEP]):
-                self.here()
-                k = [g == w for g, w in zip(got, image[a:a + STEP])].index(False)
-                raise ISPError("Verify failed at %04X" % (a + k))
-            yield VERIFY, (a + STEP) / t.flash_size
+        done = 0
+        for read, data, what in ((self.read_flash, image, ""), (self.read_eeprom, settings or b"", "EEPROM ")):
+            for a in range(0, len(data), STEP):
+                got = read(a, STEP)
+                if got != bytes(data[a:a + STEP]):
+                    self.here()
+                    k = [g == w for g, w in zip(got, data[a:a + STEP])].index(False)
+                    raise ISPError("Verify failed at %s%04X" % (what, a + k))
+                done += STEP
+                yield VERIFY, done / total
         self.here()   # a lost chip could read as a blank end
         yield DONE, 1.0
 

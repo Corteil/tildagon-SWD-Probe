@@ -138,6 +138,11 @@ def _memory(ctx, cx, cy, s):
             ctx.rectangle(cx + i * 0.7 * s - c / 2, cy + j * 0.7 * s - c / 2, c, c).fill()
 
 
+def _fuse(ctx, cx, cy, s):
+    ctx.rectangle(cx - 0.6 * s, cy - 0.35 * s, 1.2 * s, 0.7 * s).stroke()
+    _line(ctx, cx - s, cy, cx + s, cy)
+
+
 def _core(ctx, cx, cy, s):
     ctx.move_to(cx - s, cy - 0.7 * s).line_to(cx - s, cy + 0.7 * s).line_to(cx - 0.1 * s, cy).close_path().fill()
     ctx.rectangle(cx + 0.3 * s, cy - 0.7 * s, 0.25 * s, 1.4 * s).fill()
@@ -160,7 +165,7 @@ def _settings(ctx, cx, cy, s):
 
 ICONS = {
     "connect": _plug, "flash": _flash, "files": _folder, "memory": _memory,
-    "backup": _folder, "core": _core, "serial": _serial, "settings": _settings,
+    "backup": _folder, "fuses": _fuse, "core": _core, "serial": _serial, "settings": _settings,
 }
 
 

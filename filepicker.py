@@ -177,6 +177,7 @@ class FilesTile(Tile):
     def __init__(self):
         self.picker = FilePicker()
         self.pick_from = None  # key of the tile to return to once a file is chosen
+        self.start_in = None   # folder to open on instead of the usual place, once
         self.pending = None    # a file waiting for its second OK
         self.lines = []        # what the confirm screen says about it
         self.verdict = None    # (ok, text) from checking it against the connected chip, or None
@@ -192,7 +193,7 @@ class FilesTile(Tile):
         p.show_storages()
         if isp:   # straight to the firmware folder: on the card if it has one, else the app's own
             from .flash_avr import firmware_folder
-            folder = firmware_folder()
+            folder, self.start_in = self.start_in or firmware_folder(), None
             if folder:
                 p.open(folder)
 
