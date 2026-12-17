@@ -1,6 +1,6 @@
 """SWD programmer for an RP2350 hexpansion, on the Tildagon badge.
 
-Seven tiles in a carousel: LEFT/RIGHT scroll (wrapping round), CONFIRM opens a
+Seven tiles in a carousel (fewer for an AVR, see tile.Tile.kinds): LEFT/RIGHT scroll (wrapping round), CONFIRM opens a
 tile, CANCEL goes back a level and, on the carousel, sends the app to the
 background. A USB keyboard works everywhere the badge buttons do (its arrows,
 Enter and Escape alias to them), types into text fields, and a letter jumps
@@ -35,10 +35,9 @@ class SWDApp(app.App):
         self.buttons = Buttons(self)
         self.keyboard = KEYBOARD_BUTTONS
         self.link = Link()
-        self.tiles = TILES
         self.index = 0
         self.active = None  # the open tile, or None on the carousel
-        self.selected = None  # path of the .uf2/.bin chosen for Flash
+        self.selected = None  # path of the file chosen for Flash
         self._slide = 0.0  # 1 -> 0 while a tile slides in
         self._slide_dir = 1
         self._toast = ""
@@ -49,8 +48,13 @@ class SWDApp(app.App):
 
     # --- shared services for the tiles ---
 
+    @property
+    def tiles(self):
+        """The tiles for the link type in use. Connect, where that is chosen, is always the first."""
+        return [t for t in TILES if self.link.kind in t.kinds]
+
     def tile(self, key):
-        for t in self.tiles:
+        for t in self.tiles:   # two tiles can share a key, one for each link type
             if t.key == key:
                 return t
 
@@ -134,9 +138,12 @@ class SWDApp(app.App):
         if self._slide > 0:
             self._slide = max(0.0, self._slide - delta / SLIDE_MS)
         link = self.link
-        if link.swd is not None:  # SWD activity LED, written outside the bit loop
-            if link.swd.activity != self._act:
-                self._act = link.swd.activity
+        drv = link.driver
+        if drv is None:
+            self._act = 0   # the next driver counts from 0 again
+        if link.leds is not None:  # activity LED, written outside the bit loop
+            if drv is not None and drv.activity != self._act:
+                self._act = drv.activity
                 link.leds.pulse(LED_SWD)
             link.leds.service()
         if self._tdlg is not None:  # the dialog owns the buttons

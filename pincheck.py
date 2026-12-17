@@ -1,12 +1,14 @@
 """Settings -> Pin check: is the target wired the way the app expects?
 
-run(port) is a generator that yields the list of result lines after each step, so the UI can
+run(port, kind) is a generator that yields the list of result lines after each step, so the UI can
 show them as they arrive: (text, ok) with ok True / False / None (information). Steps:
   1 SWD: try SWCLK/SWDIO on every ordered pair of the four signal pins and say where the target
     answers (normal, exchanged, or elsewhere), which chip it is, or that nothing answers.
   2 UART: watch the two UART pins for traffic and say which one carries the target's TX.
   3 LEDs: light the three activity LEDs in turn.
-Read-only apart from the LEDs: SWD only does line resets and debug-port reads.
+On an ISP link, step 1 tries AVR programming mode with the lead each way round instead, and there is
+no UART step. Read-only apart from the LEDs: SWD only does line resets and debug-port reads, and ISP
+only reads the signature (the chip's firmware restarts afterwards).
 """
 import time
 
@@ -90,18 +92,34 @@ def _watch_uart(port):
     return edges
 
 
-def run(port):
-    lines = []
-    yield list(lines) + [("SWD: looking...", None)]
-    found, dpidr = _scan_swd(port)
-    if found is not None and dpidr == RESCUE:
-        lines.append(("SWD: RP2040 rescue DP only", False))
-        lines.append(("use Settings > Rescue DP", None))
-    else:
-        lines.append(classify(found, CHIPS.get(dpidr, "%08X" % (dpidr or 0))))
-    yield list(lines) + [("UART: listening...", None)]
-    lines.append(uart_line(_watch_uart(port)))
-    yield list(lines) + [("LEDs: green blue white", None)]
+def isp_line(lead):
+    """Result line for the ISP step. lead is the index into isp_avr.LEADS that answered, or None."""
+    if lead is None:
+        return ("ISP: no reply either way round", False)
+    if lead == 0:
+        return ("ISP ok, lead normal", True)
+    from .isp_avr import LEADS
+    return ("ISP: %s, set Lead" % LEADS[lead][1], False)
+
+
+def _scan_isp(port):
+    """(index into LEADS, signature) of the first way round that answers, or (None, None). A crossed
+    try can drive a pin the chip is driving too, so the badge's pins are set to their weakest."""
+    from machine import Pin
+    from .isp_avr import ISP, ISPError, LEADS
+    for lead in range(len(LEADS)):
+        isp = ISP.from_port(port, 4, lead, Pin.DRIVE_0)
+        try:
+            isp.enter(4)
+            return lead, isp.signature()
+        except ISPError:
+            pass
+        finally:
+            isp.leave()
+    return None, None
+
+
+def _show_leds(port):
     from system.hexpansion.config import HexpansionConfig
     from .leds import Leds
     leds = Leds(HexpansionConfig(port).ls_pin)
@@ -114,5 +132,29 @@ def run(port):
                 time.sleep_ms(20)
     finally:
         leds.off()
+
+
+def run(port, kind="swd"):
+    lines = []
+    if kind == "isp":
+        yield [("ISP: looking...", None)]
+        lead, sig = _scan_isp(port)
+        lines.append(isp_line(lead))
+        if sig:
+            from .targets import TARGETS
+            name = [t.name for t in TARGETS if t.signature == sig]
+            lines.append(("%02X %02X %02X  " % tuple(sig) + (name[0] if name else "unknown chip"), bool(name)))
+    else:
+        yield list(lines) + [("SWD: looking...", None)]
+        found, dpidr = _scan_swd(port)
+        if found is not None and dpidr == RESCUE:
+            lines.append(("SWD: RP2040 rescue DP only", False))
+            lines.append(("use Settings > Rescue DP", None))
+        else:
+            lines.append(classify(found, CHIPS.get(dpidr, "%08X" % (dpidr or 0))))
+        yield list(lines) + [("UART: listening...", None)]
+        lines.append(uart_line(_watch_uart(port)))
+    yield list(lines) + [("LEDs: green blue white", None)]
+    _show_leds(port)
     lines.append(("LEDs: green, blue, white shown", None))
     yield list(lines)
