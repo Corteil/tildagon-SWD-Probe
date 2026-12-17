@@ -1,6 +1,7 @@
 // Test image for the SWD programmer: blinks the on-board LED and talks on UART0.
 //
-//   LED   GPIO 25 (Pico 2; the Pico 2 W's LED is on the radio chip and will not blink)
+//   LED   the board's default LED (GPIO 25 on a Pico / Pico 2; green GPIO 19, lit low, on a Tiny2040;
+//         the Pico 2 W's LED is on the radio chip and will not blink)
 //   UART0 GPIO 0 = TX, GPIO 1 = RX, 115200 8N1
 //
 // Every half second the LED toggles and "tick N" is sent. Anything received is echoed
@@ -10,7 +11,14 @@
 #include "hardware/uart.h"
 #include "hardware/gpio.h"
 
+#ifdef PICO_DEFAULT_LED_PIN
+#define LED_PIN PICO_DEFAULT_LED_PIN
+#else
 #define LED_PIN 25
+#endif
+#ifndef PICO_DEFAULT_LED_PIN_INVERTED
+#define PICO_DEFAULT_LED_PIN_INVERTED 0
+#endif
 #define UART_ID uart0
 #define UART_TX_PIN 0
 #define UART_RX_PIN 1
@@ -39,7 +47,7 @@ int main(void) {
         if (absolute_time_diff_us(get_absolute_time(), next) <= 0) {
             next = delayed_by_ms(next, 500);
             led = !led;
-            gpio_put(LED_PIN, led);
+            gpio_put(LED_PIN, led != PICO_DEFAULT_LED_PIN_INVERTED);
             char line[32];
             snprintf(line, sizeof line, "tick %lu\r\n", (unsigned long)n++);
             uart_puts(UART_ID, line);
