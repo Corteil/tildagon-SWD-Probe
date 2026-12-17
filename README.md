@@ -73,7 +73,7 @@ Copy the app files to the badge, for example with `mpremote`:
 ```sh
 mpremote fs mkdir :apps/swd_programmer
 for f in __init__.py app.py ui.py tile.py tiles.py filepicker.py leds.py pincheck.py \
-         swd_rp2350.py flash_rp2350.py flash_rp2040.py isp_avr.py targets.py uf2.py \
+         swd_rp2350.py flash_rp2350.py flash_rp2040.py isp_avr.py flash_avr.py ihex.py tiles_avr.py targets.py uf2.py \
          metadata.json tildagon.toml; do
   mpremote fs cp $f :apps/swd_programmer/$f
 done
@@ -98,7 +98,10 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `swd_rp2350.py` | SWD driver: bit-bang through the ESP32-S3 GPIO registers, debug port and memory access, core control |
 | `flash_rp2350.py` | RP2350 flashing, and the parts shared with the RP2040 (size detection, stages, verify) |
 | `flash_rp2040.py` | RP2040 flashing |
-| `isp_avr.py` | AVR serial programming (ISP) link: programming mode, signature, fuses (read-only so far) |
+| `isp_avr.py` | AVR serial programming (ISP) link: programming mode, signature, fuses |
+| `flash_avr.py` | Reading an AVR's flash and EEPROM, and backing them up |
+| `ihex.py` | Intel HEX reading and writing |
+| `tiles_avr.py` | The Back up and Memory tiles of an AVR |
 | `targets.py` | Target profiles (RP2040, RP2350, generic Cortex-M, ATtiny85) |
 | `uf2.py` | `.uf2` and `.bin` reading and checking |
 | `leds.py` | The three activity LEDs |
@@ -167,10 +170,12 @@ the bootrom. On the RP2040 it uses the separate rescue debug port.
 [`plans/AVR_ISP.md`](plans/AVR_ISP.md) adds a second link type beside SWD: AVR serial programming,
 to flash, verify and back up an ATtiny85 (the Space Unicorn hexpansion's chip) from the badge. It
 uses the same proto board and header; a lead takes HS_F/HS_G/HS_H/HS_I, 3V3 and GND to the
-target's 6-pin ISP header. Step 1 is written: choose **ATtiny85** as the target on the Connect tile
+target's 6-pin ISP header. Steps 1 and 2 are written: choose **ATtiny85** as the target on the Connect tile
 and Connect holds the chip in programming mode (green LED) and shows its signature, fuses and lock
 bits; Disconnect lets it run again. Settings has the ISP speed, which way round the lead is, and a
-Pin check that finds a crossed lead. Nothing is written to the chip yet.
+Pin check that finds a crossed lead. **Back up** reads flash and EEPROM twice, compares, and saves them as
+hex files with a note of the fuses, in `firmware/backups/` on the SD card (or in the app's folder, with
+no card or one that loses what is written to it). **Memory** shows flash, then EEPROM (type `810000` and up to jump to it). Nothing is written to the chip yet.
 
 ## Development notes
 

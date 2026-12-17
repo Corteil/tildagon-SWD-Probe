@@ -4,7 +4,9 @@ The real bit loop in isp_avr.py runs against a simulated ATtiny85 hung on simula
 registers, then the Connect and Settings tiles and the Pin check are driven on top of it.
 """
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import types
 
@@ -29,6 +31,8 @@ class Tiny:
         self.sck, self.mosi, self.reset, self.miso = sck, mosi, reset, miso
         self.sig, self.powered, self.deaf = sig, powered, deaf
         self.last = {}
+        self.flash, self.eeprom = bytearray(b"\xff" * 8192), bytearray(b"\xff" * 512)
+        self.flip = None   # count of commands until one reply gets a wrong bit
         self.restart()
 
     def restart(self):
@@ -66,6 +70,14 @@ class Tiny:
                 return 0x53
             return 0
         if len(rx) == 3:
+            if self.flip is not None:
+                self.flip -= 1
+                if self.flip == 0:
+                    return 0x5A
+            if rx[0] in (0x20, 0x28):
+                return self.flash[(rx[1] << 8 | rx[2]) * 2 + (rx[0] >> 3 & 1)]
+            if rx[0] == 0xA0:
+                return self.eeprom[rx[1] << 8 | rx[2]]
             if rx[0] == 0x30:
                 return self.sig[rx[2] & 3]
             return self.FUSES.get((rx[0], rx[1]), 0)
@@ -130,15 +142,22 @@ class Pin:
 
 
 class LsPin:
-    OUT = 1
+    """v: 0 = lit, 1 = off, whichever mode the pin is in."""
+    OUT, PWM = 1, 8
 
     def __init__(self):
         self.v = 1
+        self.mode = None
 
     def init(self, mode):
-        pass
+        self.mode = mode
+
+    def duty(self, d):
+        check(d in (0, 13), "green at 5%% or off, not %d" % d)
+        self.v = 0 if d else 1
 
     def value(self, v):
+        check(self.mode == self.OUT, "value() needs a plain output")
         self.v = v
 
 
@@ -154,7 +173,7 @@ class Ctx:
         self.said = []
 
     def text_width(self, s):
-        return len(s) * 7
+        return len(s) * self.font_size * 0.6   # on the wide side of the badge font
 
     def text(self, s):
         self.said.append(s)
@@ -220,7 +239,7 @@ def stubs():
 
 
 stubs()
-from swdapp import isp_avr, pincheck            # noqa: E402
+from swdapp import flash_avr, ihex, isp_avr, pincheck   # noqa: E402
 from swdapp.app import SWDApp                   # noqa: E402
 from swdapp.targets import TARGETS              # noqa: E402
 
@@ -288,7 +307,7 @@ def shown():
 check([t.key for t in app.tiles] == ["connect", "flash", "files", "memory", "core", "serial", "settings"], "SWD tiles")
 press("CONFIRM", "DOWN", "LEFT")
 check(app.link.kind == "isp" and "ATtiny85" in shown(), shown())
-check([t.key for t in app.tiles] == ["connect", "settings"], "ISP tiles")
+check([t.key for t in app.tiles] == ["connect", "backup", "memory", "settings"], "ISP tiles")
 gpio.chip = Tiny(*HS)
 press("UP", "CONFIRM")
 check("signature 1E 93 0B" in shown() and "L E2  H DF  E FF" in shown() and "ATtiny85 held" in shown(), shown())
@@ -316,7 +335,7 @@ gpio.chip = None
 press("CONFIRM")
 check("No reply" in app._toast and released() and LS[0].v == 1, app._toast)
 
-press("CANCEL", "RIGHT", "CONFIRM")
+press("CANCEL", "LEFT", "CONFIRM")
 check("ISP safe" in shown() and "Lead normal" in shown() and "Rescue" not in shown(), shown())
 press("RIGHT")
 check(app.link.isp_delay_us == 1 and app.link.delay_us == 0, "ISP speed is its own")
@@ -337,4 +356,142 @@ check("SWD max" in shown() and "Rescue DP" in shown(), shown())
 press("DOWN", "DOWN", "CONFIRM")
 check("OK to confirm rescue" in shown(), shown())
 check([t.name for t in TARGETS if t.kind == "isp"] == ["ATtiny85"], "targets")
+
+# --- hex files, against objcopy ---
+tmp = tempfile.TemporaryDirectory()
+
+
+def objcopy(src, dst, i, o):
+    subprocess.run(["objcopy", "-I", i, "-O", o, src, dst], check=True)
+    return open(dst, "rb").read()
+
+
+FW = os.path.join(os.path.dirname(REPO), "tildagon-space-unicorn-hexpansion")
+hexes = [os.path.join(d, n) for d in (FW, FW + "/firmware-old") if os.path.isdir(d)
+         for n in sorted(os.listdir(d)) if n.endswith(".hex")]
+for h in hexes:
+    want = objcopy(h, tmp.name + "/a.bin", "ihex", "binary")
+    image, lo, hi = ihex.read(h, 8192)
+    check(bytes(image[lo:hi]) == want, h)
+    ihex.write(tmp.name + "/b.hex", image)
+    check(ihex.read(tmp.name + "/b.hex", 8192)[0] == image, "round trip")
+    back = objcopy(tmp.name + "/b.hex", tmp.name + "/b.bin", "ihex", "binary")
+    check(back == bytes(image).rstrip(b"\xff"), "objcopy reads ours")
+print("%d firmware hex files compared with objcopy" % len(hexes))
+
+
+def hexfile(text):
+    with open(tmp.name + "/x.hex", "w") as f:
+        f.write(text)
+    return tmp.name + "/x.hex"
+
+
+END = ":00000001FF\n"
+raises(lambda: ihex.read(hexfile(":0100000055AA\n"), 64), "cut short")
+raises(lambda: ihex.read(hexfile(":0100000055AB\n" + END), 64), "Damaged")
+raises(lambda: ihex.read(hexfile("hello\n" + END), 64), "Not a hex")
+raises(lambda: ihex.read(hexfile(":01004000556A\n" + END), 64), "Too big")
+raises(lambda: ihex.read(hexfile(END), 64), "empty")
+check(ihex.read(hexfile(":020000040000FA\n:0100000055AA\n" + END), 64)[0][0] == 0x55, "linear address record")
+
+# --- back up and memory tiles ---
+import random                                   # noqa: E402
+folder = tmp.name + "/card/firmware/backups"
+flash_avr.backup_folders = lambda: [folder]
+t85 = [t for t in TARGETS if t.name == "ATtiny85"][0]
+rnd = random.Random(1)
+gpio.chip = chip = Tiny(*HS)
+chip.flash[:] = bytes(rnd.randrange(256) for _ in range(8192))
+chip.eeprom[:] = bytes(rnd.randrange(256) for _ in range(512))
+chip.flash[100:120] = b"SpaceUnicorn fw 3.0\0"
+app.active = None
+app.index = 0
+app.link.isp_lead, app.link.choice = 0, TARGETS.index(t85)
+app.link.connect()
+avr = flash_avr.AVR(app.link)
+check(avr.read_flash(0x1F80, 128) == bytes(chip.flash[0x1F80:]), "flash top page")
+check(avr.read_eeprom(0x1F0, 16) == bytes(chip.eeprom[0x1F0:]), "EEPROM second half")
+
+t85.flash_size = 1024      # the simulated wires are slow: a short flash for the rest
+real_localtime = time.localtime
+time.localtime = lambda: (2026, 12, 17, 21, 5, 30, 3, 351, 0)
+
+
+def run_backup():
+    press("CONFIRM")
+    for _ in range(60):
+        if app.active.gen is None:
+            return
+        shown()
+        app.update(50)
+    check(False, "backup never ended")
+
+
+press("RIGHT", "CONFIRM")
+run_backup()
+check("Backed up" in shown() and "SpaceUnicorn fw 3.0" in shown(), shown())
+stem = folder + "/ATtiny85_20261217-210530"
+check(ihex.read(stem + "_flash.hex", 1024)[0] == chip.flash[:1024], "flash file")
+check(ihex.read(stem + "_eeprom.hex", 512)[0] == chip.eeprom, "EEPROM file")
+check("extended FF" in open(stem + "_fuses.txt").read(), "fuses file")
+run_backup()
+check(len(os.listdir(folder)) == 6 and os.path.exists(stem + "_2_flash.hex"), "a second backup replaces nothing")
+press("CONFIRM")
+for _ in range(5):
+    app.update(50)
+press("CANCEL")
+check(len(os.listdir(folder)) == 6 and app.active.gen is None, "a cancelled backup leaves nothing")
+
+# cards that fail: one that drops a new folder silently, one that drops the end of every file
+other = tmp.name + "/badge/backups"
+real_mkdir, real_write = os.mkdir, ihex.write
+os.mkdir = lambda p: None if "/dead" in p else real_mkdir(p)
+flash_avr.backup_folders = lambda: [tmp.name + "/dead/backups", other]
+run_backup()
+check("Backed up" in shown() and len(os.listdir(other)) == 3, "saved in the second folder")
+os.mkdir = real_mkdir
+
+
+def short_write(path, image):
+    real_write(path, image)
+    if "/card/" in path:
+        os.truncate(path, 500)
+
+
+ihex.write = short_write
+flash_avr.backup_folders = lambda: [folder, other]
+run_backup()
+check(len(os.listdir(folder)) == 6 and len(os.listdir(other)) == 6, "a file cut short is removed, next folder used")
+flash_avr.backup_folders = lambda: [folder]
+run_backup()
+check("Can't save" in app._toast and app.link.state == "held" and len(os.listdir(folder)) == 6, app._toast)
+ihex.write = real_write
+chip.flip = 1500           # one wrong byte in the second read of the flash
+run_backup()
+check("Two reads differ" in app._toast and len(os.listdir(folder)) == 6, app._toast)
+chip.flip = None
+app.link.connect()
+press("CONFIRM")
+chip.powered = False       # the lead comes off
+for _ in range(3):
+    app.update(50)
+check("Lost the chip" in app._toast and app.link.state == "no link" and released(), app._toast)
+press("CONFIRM")
+check("Not connected" in app._toast, app._toast)
+time.localtime = real_localtime
+
+chip.powered = True
+app.link.connect()
+press("CANCEL", "RIGHT", "CONFIRM")
+row = " ".join("%02X" % x for x in chip.flash[:8])
+check("F 0000  " + row in shown(), shown())
+press("UP")
+check("E 01F8  " + " ".join("%02X" % x for x in chip.eeprom[-8:]) in shown() and "F 0000  " + row in shown(), shown())
+app.active._set_addr("810010")
+check("E 0010  " in shown(), shown())
+app.active._set_addr("3ff")
+check("F 03F8  " in shown() and "E 0000  " in shown(), shown())
+app.active._set_addr("5000")
+check("No memory at 5000" in app._toast, app._toast)
+t85.flash_size = 8192
 print("%d checks pass" % checks)

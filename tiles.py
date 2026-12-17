@@ -7,6 +7,7 @@ from . import ui, uf2
 from .filepicker import FilesTile
 from .leds import RX, TX
 from .tile import ListTile, Tile, flasher_for as _flasher
+from .tiles_avr import AvrMemoryTile, BackupTile
 
 STAGES = ("Erase", "Program", "Verify")
 BAUDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
@@ -860,4 +861,5 @@ class SettingsTile(ListTile):
             ui.text(ctx, "Cancel to close", 0, 78, ui.MUTED)
 
 
-TILES = [ConnectTile(), FlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(), SettingsTile()]
+TILES = [ConnectTile(), FlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(),
+         BackupTile(), AvrMemoryTile(), SettingsTile()]

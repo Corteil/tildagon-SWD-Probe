@@ -12,6 +12,7 @@ import time
 
 TX, RX, SWD = 0, 1, 2
 HELD, WRITING, ISP = 0, 1, 2   # the same LEDs on an ISP link
+GREEN_DUTY = 13   # of 255: about 5%, as the green LED is far brighter than the others and can stay on
 
 
 class Leds:
@@ -21,9 +22,17 @@ class Leds:
         self.pending = [0, 0, 0]  # pulse ms asked for, not yet lit
         self.held = [0, 0, 0]  # 1 = steadily on until hold() says otherwise
         self.state = [0, 0, 0]  # 1 = lit
-        for p in self.pins:
+        self.pins[0].duty(0)             # green: the expander's dimmable LED mode, off
+        self.pins[0].init(self.pins[0].PWM)
+        for p in self.pins[1:]:
             p.init(p.OUT)
             p.value(1)  # off
+
+    def _write(self, i, on):
+        if i == 0:
+            self.pins[0].duty(GREEN_DUTY if on else 0)
+        else:
+            self.pins[i].value(0 if on else 1)  # active low
 
     def pulse(self, led, ms=80):
         # The on-time starts at the next service(): a frame can take longer than ms,
@@ -37,14 +46,14 @@ class Leds:
 
     def service(self):
         now = time.ticks_ms()
-        for i, p in enumerate(self.pins):
+        for i in range(3):
             if self.pending[i]:
                 self.until[i] = time.ticks_add(now, self.pending[i]) or 1
                 self.pending[i] = 0
             pulsing = self.until[i] and time.ticks_diff(self.until[i], now) > 0
             want = 1 if self.held[i] or pulsing else 0
             if want != self.state[i]:
-                p.value(0 if want else 1)  # active low
+                self._write(i, want)
                 self.state[i] = want
 
     def off(self):

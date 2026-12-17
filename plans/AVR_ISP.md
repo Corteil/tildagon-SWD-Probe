@@ -1,6 +1,7 @@
 # SWD Programmer: an AVR ISP mode
 
 Plan, 2026-12-16. **Step 1 done 2026-12-17:** Pin check and Connect on the dev Space Unicorn gave signature 1E 93 0B, fuses E2 / DF / FF, lock FF.
+Step 2 written the same day (PC tests pass), not yet tried on the chip.
 
 **Goal:** flash, verify and back up an ATtiny85 from the badge, with no Atmel-ICE: first of all the
 Space Unicorn hexpansion's firmware, which can't be updated any other way today.
@@ -81,7 +82,7 @@ happening without looking at the badge's screen:
 
 | LED | ISP mode | Why it matters |
 |-----|----------|----------------|
-| **Green** (LS_A) | **Steady** while the chip is held in programming mode (RESET low). Off when it is released and running its own firmware. | While green is on the Space Unicorn's own firmware is stopped. |
+| **Green** (LS_A), at 5% | **Steady** while the chip is held in programming mode (RESET low). Off when it is released and running its own firmware. | While green is on the Space Unicorn's own firmware is stopped. |
 | **Blue** (LS_B) | **Steady** while flash, EEPROM or fuses are being erased or written. | **Don't unplug while blue is on.** Reading and verifying leave it off. |
 | **White** (LS_C) | **Flickers** with ISP traffic, as it does for SWD. | Shows the link is alive during long reads. |
 | All three | **Lit in turn** by Pin check, as today. | Checks the LEDs themselves. |

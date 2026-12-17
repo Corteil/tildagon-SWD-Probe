@@ -160,7 +160,7 @@ def _settings(ctx, cx, cy, s):
 
 ICONS = {
     "connect": _plug, "flash": _flash, "files": _folder, "memory": _memory,
-    "core": _core, "serial": _serial, "settings": _settings,
+    "backup": _folder, "core": _core, "serial": _serial, "settings": _settings,
 }
 
 
