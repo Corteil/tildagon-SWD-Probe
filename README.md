@@ -103,6 +103,7 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `leds.py` | The three activity LEDs |
 | `tools/` | `swd_orientation.py` (find mis-wired SWD pins), `capture_swd.sh` and `swd_bits.py` (decode a logic-analyser capture) |
 | `test_firmware/` | A small Pico SDK program (blinks the LED, prints ticks, echoes UART input) used to test the app |
+| `plans/AVR_ISP.md` | Planned: an AVR ISP mode (ATtiny85 first, for the Space Unicorn hexpansion) on the same proto board |
 
 ## How it works
 
@@ -158,6 +159,13 @@ the bootrom. On the RP2040 it uses the separate rescue debug port.
   time stamps fall back to seconds since the terminal opened.
 - **A very long halt can upset a target's USB.** Halting a Pico for a long time makes the host give up
   enumerating it; unplug and replug the Pico.
+
+## Planned: AVR ISP
+
+[`plans/AVR_ISP.md`](plans/AVR_ISP.md) adds a second link type beside SWD: AVR serial programming,
+to flash, verify and back up an ATtiny85 (the Space Unicorn hexpansion's chip) from the badge. It
+uses the same proto board and header; a lead takes HS_F/HS_G/HS_H/HS_I, 3V3 and GND to the
+target's 6-pin ISP header. Not started.
 
 ## Development notes
 
