@@ -185,8 +185,8 @@ is refused.
 ## Development notes
 
 - Test firmware: `test_firmware/` builds with Pico SDK 2.3.0 (`cmake -G Ninja ..`; add
-  `-DPICO_BOARD=pico` for an RP2040). It prints `tick N` every 500 ms on UART0 (GP0 TX, GP1 RX,
-  115200) and blinks the LED.
+  `-DPICO_BOARD=pico` for an RP2040, `-DPICO_BOARD=pimoroni_tiny2040` for a Tiny2040; 2.2.0 works too). It prints `tick N` every 500 ms on UART0 (GP0 TX, GP1 RX,
+  115200) and blinks the board's LED.
 - `mpremote run` and `exec` soft-reset the badge, which unmounts the SD card; `mpremote reset` followed
   by a wait of about 30 s brings it back. `mpremote resume ...` keeps already-imported modules, so after
   editing a file delete the `swd_programmer` entries from `sys.modules` before re-importing it.
