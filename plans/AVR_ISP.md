@@ -70,8 +70,45 @@ is a setting, not a rewire.
 The M24C16 EEPROM on the same SDA/SCL lines stays quiet: ISP changes MOSI only while SCK is low, so
 it never makes an I²C START or STOP. (Same as with the Atmel-ICE, which never disturbed it.)
 
-The proto's LEDs keep their meanings where they fit: white = ISP activity; green and blue stay
-off (no UART in ISP mode).
+The proto's three LEDs say what ISP mode is doing; see §2a.
+
+## 2a. The LEDs
+
+The proto board's LEDs (`leds.py`): **LS_A green**, **LS_B blue**, **LS_C white**, wired from 3V3 to
+the pin, so a pin driven low lights them. In SWD mode they mean serial TX, serial RX and SWD activity.
+In ISP mode there is no serial link, so green and blue get ISP meanings, and you can tell what is
+happening without looking at the badge's screen:
+
+| LED | ISP mode | Why it matters |
+|-----|----------|----------------|
+| **Green** (LS_A) | **Steady** while the chip is held in programming mode (RESET low). Off when it is released and running its own firmware. | While green is on the Space Unicorn's own firmware is stopped. |
+| **Blue** (LS_B) | **Steady** while flash, EEPROM or fuses are being erased or written. | **Don't unplug while blue is on.** Reading and verifying leave it off. |
+| **White** (LS_C) | **Flickers** with ISP traffic, as it does for SWD. | Shows the link is alive during long reads. |
+| All three | **Lit in turn** by Pin check, as today. | Checks the LEDs themselves. |
+
+The end of every write or verify is shown on all three for about 2 s, then they go dark:
+
+| Pattern | Means |
+|---------|-------|
+| **Green blinks 3 times** | Done, verified. |
+| **All three blink fast together** | Failed: no reply, wrong signature, verify mismatch, or a refused fuse. The badge's screen says which. |
+
+How, within the LEDs' limits: they sit behind the badge's I²C port expander, so a change takes
+about a millisecond and must never happen inside the bit-banging. Today's `Leds` only has timed
+pulses. ISP mode adds to `leds.py`:
+
+- `hold(led, on)`: a steady state that stays until changed (green and blue), set **between**
+  commands: green when `enter()` succeeds and off in `leave()`; blue around each erase, page write
+  and fuse write (page writes already wait ≥ 4.5 ms, so the extra millisecond costs nothing).
+- `pulse(LS_C)` once per page or per read block, not per byte, as SWD does per transfer, so the
+  white flicker doesn't slow the link.
+- `show(pattern)`: the done/failed patterns, run from `service()` in the frame loop, so they never
+  delay the flash.
+- `off()` on leaving ISP mode, and the SWD meanings back when the link type is SWD again.
+
+If the expander write fails (it shares the badge's I²C), the LEDs just miss a change; they never
+stop a flash.
+
 
 ## 3. The protocol (ATtiny85 datasheet, "Serial Programming")
 
@@ -110,6 +147,7 @@ about the same. Under 15 s in all.
 | `targets.py` | Give each target a link type: `swd` (today's) or `isp`. Add `ATtiny85` (signature 1E 93 0B, 8 KB, 64-byte pages, 512 B EEPROM); ATtiny25/45 are the same family with smaller memories, easy to add once 85 works. |
 | `filepicker.py` | `.hex` as well, for ISP targets; `describe()` gives the used range and the `SpaceUnicorn fw x.y` text when the image has it. |
 | `tiles.py` | The tiles change with the link type (below). |
+| `leds.py` | `hold()`, `show()` patterns and the ISP meanings (§2a); SWD meanings unchanged. |
 | `pincheck.py` | ISP version: try Programming Enable on the expected pins, with HS_F/HS_G swapped and with HS_H/HS_I swapped, and report which answers. |
 
 **Tiles in ISP mode:**
@@ -151,14 +189,16 @@ about the same. Under 15 s in all.
   4. Put the Space Unicorn back in its slot: `test_registers.py` on the badge (164 tests) and the
      app's Firmware tile.
   5. Backup and restore round trip (including EEPROM: N_LEDS = 8 comes back).
+  6. LEDs: green only while the chip is held, blue only during writes, white flicker during reads,
+     the done and failed patterns; flash time with and without the LEDs differs by under 5%.
 
 ## 7. Work order
 
 | Step | Work | Done when |
 |------|------|-----------|
-| 1 | `isp_avr.py` read-only: enter, signature, fuses; Pin check | signature 1E 93 0B and fuses E2/DF/FF on the dev chip |
+| 1 | `isp_avr.py` read-only: enter, signature, fuses; Pin check; green LED while in programming mode, white flicker | signature 1E 93 0B and fuses E2/DF/FF on the dev chip; green on only while held |
 | 2 | `ihex.py`, read flash/EEPROM, backup to file | backup equals `avrdude`'s read |
-| 3 | Erase, program, verify; Flash tile in ISP mode | firmware 3.0 flashed and passing `test_registers.py` |
+| 3 | Erase, program, verify; Flash tile in ISP mode; blue while writing, done/failed patterns | firmware 3.0 flashed and passing `test_registers.py`; a deliberate verify failure (wrong file) shows the failed pattern |
 | 4 | Fuses tile with presets and refusals; restore backup | E2/DF/FF written to a fresh chip from the badge |
 | 4b | **Install the Space Unicorn bootloader** (Brian, 2026-12-17: yes): one action that backs up, flashes `full.hex` (bootloader + application), sets the "Space Unicorn + bootloader" fuse preset (EFUSE FE), verifies, and reads the bootloader's ID at 0x41 once the board is back in a slot | a stock board converted with a badge, the proto board and the lead; then updated over I²C |
 | 5 | User guide section with the wiring table and a photo | — |
