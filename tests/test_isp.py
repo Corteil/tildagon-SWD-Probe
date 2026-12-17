@@ -658,8 +658,19 @@ check("No backups" in app._toast, app._toast)
 flash_avr.backup_folders = lambda: [tmp.name + "/nowhere", folder]
 press("CONFIRM")
 check(app.active.key == "files" and app.active.picker.path == folder, shown())
+rows = app.active.picker.entries
+check([r[1] for r in rows] == sorted([r[1] for r in rows], key=lambda p: p[:-10], reverse=True), rows)   # newest first
+check([r for r in rows if r[1] == last][0][0].startswith("fw 3.0  "), rows)   # named by firmware
+check(not [r for r in rows if "_eeprom" in r[1] or "_fuses" in r[1]], rows)
+from swdapp import filepicker   # noqa: E402
+check(filepicker.backup_label("ATtiny85_20261217-215747_flash.hex", {"firmware": "SpaceUnicorn fw 2.2"})
+      == "fw 2.2  17 Dec 21:57:47", "label")
+check(filepicker.backup_label("ATtiny85_undated_2_flash.hex", {}) == "unknown  undated 2", "undated label")
+check(filepicker.backup_label("ATtiny85_20261217-215747_2_flash.hex", {"firmware": "x"})
+      == "x  17 Dec 21:57:47 #2", "second backup in a second")
 while app.active.picker.current()[1] != last:
     press("DOWN")
+check("fuses E2 DF FF" in shown() and "fw 3.0  " in shown(), shown())
 press("CONFIRM")
 check("+ settings" in shown() and "fw 3.0" in shown() and "Suits" in shown(), shown())
 press("CONFIRM")
