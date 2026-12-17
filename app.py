@@ -72,8 +72,9 @@ class SWDApp(app.App):
     def note(self, msg):
         self._toast, self._toast_ms = msg, TOAST_MS
 
-    def open_picker(self, return_key):
+    def open_picker(self, return_key, folder=None):
         files = self.tile("files")
+        files.start_in = folder
         files.pick_from = return_key
         self._open(files)
 

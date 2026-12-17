@@ -25,12 +25,13 @@ def check(ok, what):
 
 class Tiny:
     """An ATtiny85's serial programming side, wired to four GPIO numbers."""
-    FUSES = {(0x50, 0x00): 0xE2, (0x58, 0x08): 0xDF, (0x50, 0x08): 0xFF, (0x58, 0x00): 0xFF}
+    FACTORY = {(0x50, 0x00): 0xE2, (0x58, 0x08): 0xDF, (0x50, 0x08): 0xFF, (0x58, 0x00): 0xFF}
 
     def __init__(self, sck, mosi, reset, miso, sig=b"\x1e\x93\x0b", powered=True, deaf=0):
         self.sck, self.mosi, self.reset, self.miso = sck, mosi, reset, miso
         self.sig, self.powered, self.deaf = sig, powered, deaf
         self.last = {}
+        self.fuses, self.dead_fuse = dict(self.FACTORY), False
         self.flash, self.eeprom = bytearray(b"\xff" * 8192), bytearray(b"\xff" * 512)
         self.buf, self.busy, self.writes, self.stuck = bytearray(b"\xff" * 64), 0, 0, None
         self.flip = None   # count of commands until one reply gets a wrong bit
@@ -71,7 +72,14 @@ class Tiny:
             self.flash[:], self.eeprom[:] = b"\xff" * 8192, b"\xff" * 512
             self.busy, self.writes = 3, self.writes + 1
         elif a == 0xAC and b != 0x53:
-            check(False, "touched a fuse: %02X" % b)
+            check(b in (0xA0, 0xA8, 0xA4), "not a fuse: %02X" % b)
+            check(b != 0xA8 or d & 0xE0 == 0xC0, "ISP locked out")
+            if not self.dead_fuse:
+                self.fuses[{0xA0: (0x50, 0), 0xA8: (0x58, 8), 0xA4: (0x50, 8)}[b]] = d
+            self.busy, self.writes = 3, self.writes + 1
+        elif a == 0xC0:
+            self.eeprom[b << 8 | c] = d
+            self.busy, self.writes = 3, self.writes + 1
         elif a in (0x40, 0x48):
             self.buf[(c & 31) * 2 + (a >> 3 & 1)] = d
         elif a == 0x4C:
@@ -106,7 +114,7 @@ class Tiny:
                 return self.eeprom[rx[1] << 8 | rx[2]]
             if rx[0] == 0x30:
                 return self.sig[rx[2] & 3]
-            return self.FUSES.get((rx[0], rx[1]), 0)
+            return self.fuses.get((rx[0], rx[1]), 0)
         return rx[-1]
 
     def miso_level(self):
@@ -333,7 +341,7 @@ def shown():
 check([t.key for t in app.tiles] == ["connect", "flash", "files", "memory", "core", "serial", "settings"], "SWD tiles")
 press("CONFIRM", "DOWN", "LEFT")
 check(app.link.kind == "isp" and "ATtiny85" in shown(), shown())
-check([t.key for t in app.tiles] == ["connect", "flash", "files", "backup", "memory", "settings"], "ISP tiles")
+check([t.key for t in app.tiles] == ["connect", "flash", "files", "backup", "memory", "fuses", "settings"], "ISP tiles")
 gpio.chip = Tiny(*HS)
 press("UP", "CONFIRM")
 check("signature 1E 93 0B" in shown() and "L E2  H DF  E FF" in shown() and "ATtiny85 held" in shown(), shown())
@@ -430,6 +438,7 @@ gpio.chip = chip = Tiny(*HS)
 chip.flash[:] = bytes(rnd.randrange(256) for _ in range(8192))
 chip.eeprom[:] = bytes(rnd.randrange(256) for _ in range(512))
 chip.flash[100:120] = b"SpaceUnicorn fw 3.0\0"
+chip.flash[1] = 0xC0       # starts with a jump, as firmware does
 app.active = None
 app.index = 0
 app.link.isp_lead, app.link.choice = 0, TARGETS.index(t85)
@@ -638,6 +647,75 @@ for name, data, why in (("ee.bin", b"\xc5\x07" + bytes(60), "Not AVR"), ("big.bi
     app.active.cur = 1
     press("CONFIRM")
     check(why in app._toast and app.active.gen is None and chip.writes == was, app._toast)
+
+# --- restore ---
+app.selected = None
+press("CANCEL", "RIGHT", "RIGHT", "CONFIRM", "DOWN")
+check(app.active.key == "backup" and "Restore" in shown(), shown())
+flash_avr.backup_folders = lambda: [tmp.name + "/nowhere"]
+press("CONFIRM")
+check("No backups" in app._toast, app._toast)
+flash_avr.backup_folders = lambda: [tmp.name + "/nowhere", folder]
+press("CONFIRM")
+check(app.active.key == "files" and app.active.picker.path == folder, shown())
+rows = app.active.picker.entries
+check([r[1] for r in rows] == sorted([r[1] for r in rows], key=lambda p: p[:-10], reverse=True), rows)   # newest first
+check([r for r in rows if r[1] == last][0][0].startswith("fw 3.0  "), rows)   # named by firmware
+check(not [r for r in rows if "_eeprom" in r[1] or "_fuses" in r[1]], rows)
+from swdapp import filepicker   # noqa: E402
+check(filepicker.backup_label("ATtiny85_20261217-215747_flash.hex", {"firmware": "SpaceUnicorn fw 2.2"})
+      == "fw 2.2  17 Dec 21:57:47", "label")
+check(filepicker.backup_label("ATtiny85_undated_2_flash.hex", {}) == "unknown  undated 2", "undated label")
+check(filepicker.backup_label("ATtiny85_20261217-215747_2_flash.hex", {"firmware": "x"})
+      == "x  17 Dec 21:57:47 #2", "second backup in a second")
+while app.active.picker.current()[1] != last:
+    press("DOWN")
+check("fuses E2 DF FF" in shown() and "fw 3.0  " in shown(), shown())
+press("CONFIRM")
+check("+ settings" in shown() and "fw 3.0" in shown() and "Suits" in shown(), shown())
+press("CONFIRM")
+check(app.active.key == "flash" and "puts its settings back" in shown(), shown())
+check(bytes(chip.flash[:1024]) != old and set(chip.eeprom) == {0xFF}, "different before")
+flash()
+check(app.active.result == (True, "Verified, chip running"), app.active.result)
+check(bytes(chip.flash[:1024]) == old and bytes(chip.eeprom) == old_ee, "flash and settings back")
+real = open(last.replace("_flash", "_eeprom")).read()
+with open(last.replace("_flash", "_eeprom"), "w") as fh:
+    fh.write(real[:300])
+app.link.connect()
+was = chip.writes
+press("CONFIRM")
+app.active.cur = 1
+press("CONFIRM")
+check(app.active.gen is None and chip.writes == was and "hex file" in app._toast.lower(), app._toast)
+
+# --- fuses ---
+for low, high, ext, ok in ((0xE2, 0xDF, 0xFF, 1), (0xE2, 0xDD, 0xFE, 1), (0xE2, 0x5F, 0xFF, 0), (0xE2, 0x9F, 0xFF, 0),
+                           (0xE2, 0xFF, 0xFF, 0), (0xE0, 0xDF, 0xFF, 0), (0xFF, 0xDF, 0xFF, 0)):
+    check(flash_avr.fuses_safe(low, high, ext) == bool(ok), "%02X %02X %02X" % (low, high, ext))
+    if not ok:
+        raises(lambda: flash_avr.AVR(app.link).write_fuses(low, high, ext), "Refused")
+check(chip.writes == was and all(flash_avr.fuses_safe(*p[1:]) for p in flash_avr.PRESETS), "presets safe")
+app.index, app.active = 5, None
+press("CONFIRM")
+check(app.active.key == "fuses" and "brown-out off" in shown() and "clock 8 MHz" in shown(), shown())
+press("CONFIRM", "DOWN", "CONFIRM")
+check("Already" in app._toast and chip.writes == was, app._toast)
+press("DOWN", "CONFIRM")
+check("brown-out 2.7 V" in shown() and "OK to change" in shown(), shown())
+press("CONFIRM")
+check("Sure?" in shown() and chip.writes == was, shown())
+press("CANCEL", "CONFIRM", "CONFIRM")
+check(chip.writes == was, "cancel starts the count again")
+press("DOWN", "UP", "CONFIRM", "CONFIRM")
+check(chip.writes == was, "so does moving")
+press("CONFIRM")
+check(chip.writes == was + 1 and chip.fuses[(0x58, 8)] == 0xDD and app.link.fuses == (0xE2, 0xDD, 0xFF, 0xFF), "only the high fuse")
+check("brown-out 2.7 V" in shown() and "Chip now" in shown() and LS[1].v == 1, shown())
+chip.dead_fuse = True
+press("DOWN", "CONFIRM", "CONFIRM", "CONFIRM")
+check("read back" in app._toast and app.link.state == "held" and app.link.fuses[1] == 0xDD, app._toast)
+
 app.active = app.tiles[0]
 app.index = 0
 app.active.cur = 1

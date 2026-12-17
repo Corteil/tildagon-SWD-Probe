@@ -5,10 +5,11 @@ Plan, 2026-12-16. **Step 1 done 2026-12-17:** Pin check and Connect on the dev S
 **Step 3 flashing done 2026-12-17:** firmware 2.2, then 3.0, flashed from the badge; a backup after each equals its hex file over
 all 8192 bytes, and `test_registers.py` passes 164/164 with the board back in a slot. Still to see: the failed pattern on the
 real LEDs.
+**Step 4 fuses done 2026-12-17:** the brown-out preset (E2 / DD / FF) written from the badge, and the chip ran on afterwards. SWD checked again on a Tiny2040 (Pin check, Connect). Still to try: Back up → Restore on the chip.
 
 Found in that backup: EEPROM byte 0, the firmware's "settings are valid" marker, was C5 instead of 5E, and
 byte 0x0EF was FE. The Space Unicorn runs with brown-out detection off (high fuse DF), which is known to let
-an AVR damage its EEPROM as power falls. For step 4: consider a preset with high fuse **DD** (2.7 V).
+an AVR damage its EEPROM as power falls. Step 4 has presets with high fuse **DD** (2.7 V; Brian, 2026-12-17: yes).
 
 **Goal:** flash, verify and back up an ATtiny85 from the badge, with no Atmel-ICE: first of all the
 Space Unicorn hexpansion's firmware, which can't be updated any other way today.
@@ -174,6 +175,7 @@ about the same. Under 15 s in all.
 
 - **Fuses only from presets**, each shown with what it changes and confirmed twice:
   - "Space Unicorn: 8 MHz" = E2 / DF / FF (what a new chip needs once);
+  - "brown-out" = E2 / **DD** / FF: held in reset below 2.7 V, so a falling supply can't spoil the EEPROM;
   - "Space Unicorn + bootloader" = E2 / DF / **FE** (self-programming on; see the Space Unicorn's
     `plans/I2C_BOOTLOADER.md`).
   - Refuse any value that clears SPIEN or sets RSTDISBL or DWEN: those lock ISP out, and only a

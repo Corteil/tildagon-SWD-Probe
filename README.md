@@ -101,7 +101,7 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `isp_avr.py` | AVR serial programming (ISP) link: programming mode, signature, fuses |
 | `flash_avr.py` | An AVR's flash and EEPROM: reading, backing up, flashing |
 | `ihex.py` | Intel HEX reading and writing |
-| `tiles_avr.py` | The Flash, Back up and Memory tiles of an AVR |
+| `tiles_avr.py` | The Flash, Back up, Memory and Fuses tiles of an AVR |
 | `targets.py` | Target profiles (RP2040, RP2350, generic Cortex-M, ATtiny85) |
 | `uf2.py` | `.uf2` and `.bin` reading and checking |
 | `leds.py` | The three activity LEDs |
@@ -170,7 +170,7 @@ the bootrom. On the RP2040 it uses the separate rescue debug port.
 [`plans/AVR_ISP.md`](plans/AVR_ISP.md) adds a second link type beside SWD: AVR serial programming,
 to flash, verify and back up an ATtiny85 (the Space Unicorn hexpansion's chip) from the badge. It
 uses the same proto board and header; a lead takes HS_F/HS_G/HS_H/HS_I, 3V3 and GND to the
-target's 6-pin ISP header. Steps 1 to 3 are written: choose **ATtiny85** as the target on the Connect tile
+target's 6-pin ISP header. Steps 1 to 4 are written: choose **ATtiny85** as the target on the Connect tile
 and Connect holds the chip in programming mode (green LED) and shows its signature, fuses and lock
 bits; Disconnect lets it run again. Settings has the ISP speed, which way round the lead is, and a
 Pin check that finds a crossed lead. **Back up** reads flash and EEPROM twice, compares, and saves them as
@@ -178,7 +178,9 @@ hex files with a note of the fuses, in `firmware/backups/` on the SD card (or in
 no card or one that loses what is written to it). **Memory** shows flash, then EEPROM (type `810000` and up to jump to it). **Flash** takes a `.hex` or `.bin`,
 backs the chip up, erases it, writes and verifies; blue is lit while the chip is being changed, then green
 blinks three times, or all three LEDs blink fast if it failed. An erase clears the EEPROM as well, so the
-target's settings go back to their defaults. Fuses are only read.
+target's settings go back to their defaults, unless the file is a backup (**Back up → Restore**), which brings its
+EEPROM along. **Fuses** explains them and writes presets only, after three OKs; anything that could shut ISP out
+is refused.
 
 ## Development notes
 

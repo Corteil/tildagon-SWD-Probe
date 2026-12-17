@@ -48,6 +48,10 @@ def describe(path):
     """Up to two short lines about a .uf2, .bin or .hex file."""
     try:
         size = os.stat(path)[6]
+        note = backup_note(path) if path.endswith("_flash.hex") else {}
+        if note.get("low"):
+            return ["fuses %s %s %s" % (note["low"], note.get("high", "?"), note.get("extended", "?")),
+                    "flash + settings backup"]
         if path.lower().endswith(".hex"):
             return ["%s" % human(size), "Intel HEX"]
         if path.lower().endswith(".uf2"):
@@ -68,6 +72,41 @@ def describe(path):
         return ["%s" % human(size), "raw binary"]
     except OSError:
         return ["unreadable"]
+
+
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def _when(stamp):
+    """"20261217-215747" -> "17 Dec 21:57:47"; anything else (e.g. "undated_2") as it is."""
+    try:
+        d, t = stamp[:15].split("-")
+        return "%d %s %s:%s:%s%s" % (int(d[6:8]), MONTHS[int(d[4:6]) - 1], t[:2], t[2:4], t[4:6],
+                                     stamp[15:].replace("_", " #"))
+    except (ValueError, IndexError):
+        return stamp.replace("_", " ")
+
+
+def backup_note(path):
+    """{"firmware": ..., "low": ...} from a backup's _fuses.txt beside its _flash.hex, or {}."""
+    note = {}
+    try:
+        with open(path[:-len("_flash.hex")] + "_fuses.txt") as f:
+            for line in f.read().split("\n"):
+                k, _, v = line.partition(" ")
+                note[k] = v
+    except OSError:
+        pass
+    return note
+
+
+def backup_label(name, note):
+    """One short row for a backup: its firmware and when it was taken, "fw 3.0  17 Dec 21:57:47"."""
+    stem = name[:-len("_flash.hex")]
+    stamp = stem.split("_", 1)[1] if "_" in stem else stem
+    fw = note.get("firmware", "unknown")
+    fw = "fw " + fw.rsplit(" fw ", 1)[1] if " fw " in fw else fw
+    return "%s  %s" % (fw, _when(stamp))
 
 
 class FilePicker:
@@ -112,10 +151,25 @@ class FilePicker:
             self.error = "cannot read"
             return
         self.error = ""
-        keep = [e for e in raw if e[1] or e[0].lower().endswith(self.exts)]
-        keep.sort(key=lambda e: (not e[1], e[0].lower()))
         base = path.rstrip("/")
-        self.entries = [(n, base + "/" + n, d, s) for n, d, s in keep]
+        names = set([e[0] for e in raw])
+        backups = [e for e in raw if not e[1] and e[0].endswith("_flash.hex")
+                   and e[0][:-len("_flash.hex")] + "_fuses.txt" in names]
+        if backups:   # a backups folder: one row per backup, newest first, named by what is in it
+            dirs = sorted([e for e in raw if e[1]], key=lambda e: e[0].lower())
+            backups.sort(key=lambda e: e[0][:-len("_flash.hex")], reverse=True)
+            taken = set([b[0][:-len("_flash.hex")] for b in backups])
+            rest = [e for e in raw if not e[1] and e[0].lower().endswith(self.exts) and e not in backups
+                    and e[0].rsplit("_", 1)[0] not in taken]
+            rest.sort(key=lambda e: e[0].lower())
+            self.entries = ([(n, base + "/" + n, True, s) for n, d, s in dirs]
+                            + [(backup_label(n, backup_note(base + "/" + n)), base + "/" + n, False, s)
+                               for n, d, s in backups]
+                            + [(n, base + "/" + n, False, s) for n, d, s in rest])
+        else:
+            keep = [e for e in raw if e[1] or e[0].lower().endswith(self.exts)]
+            keep.sort(key=lambda e: (not e[1], e[0].lower()))
+            self.entries = [(n, base + "/" + n, d, s) for n, d, s in keep]
         self.path = path
         self.cur = self.top = 0
 
@@ -177,6 +231,7 @@ class FilesTile(Tile):
     def __init__(self):
         self.picker = FilePicker()
         self.pick_from = None  # key of the tile to return to once a file is chosen
+        self.start_in = None   # folder to open on instead of the usual place, once
         self.pending = None    # a file waiting for its second OK
         self.lines = []        # what the confirm screen says about it
         self.verdict = None    # (ok, text) from checking it against the connected chip, or None
@@ -192,7 +247,7 @@ class FilesTile(Tile):
         p.show_storages()
         if isp:   # straight to the firmware folder: on the card if it has one, else the app's own
             from .flash_avr import firmware_folder
-            folder = firmware_folder()
+            folder, self.start_in = self.start_in or firmware_folder(), None
             if folder:
                 p.open(folder)
 
@@ -252,7 +307,11 @@ class FilesTile(Tile):
     def _draw_confirm(self, ctx):
         ui.icon(ctx, "files", 0, -68, 12, self.colour)
         ui.text(ctx, "Use this file?", 0, -42, ui.TEXT, ui.label_font_size)
-        ui.text(ctx, self.pending.rsplit("/", 1)[-1], 0, -18, self.colour, tail=7)
+        name = self.pending.rsplit("/", 1)[-1]
+        if name.endswith("_flash.hex") and backup_note(self.pending):
+            ui.text(ctx, backup_label(name, backup_note(self.pending)), 0, -18, self.colour)
+        else:
+            ui.text(ctx, name, 0, -18, self.colour, tail=7)
         for k, line in enumerate(self.lines):
             ui.text(ctx, ui.clip(line, 26), 0, 2 + k * 17, ui.MUTED)
         if self.verdict is None:
@@ -284,7 +343,8 @@ class FilesTile(Tile):
                 ctx.rgb(*ui.DIM).rectangle(-92, y - 10, 184, 20).fill()
             mark = "/" if is_dir else ("*" if full == app.selected else " ")
             colour = self.colour if is_dir else ui.TEXT
-            ui.text(ctx, ("* " if mark == "*" else "") + label + ("/" if is_dir else ""), -84, y, colour, align="l", tail=0 if is_dir else 7)
+            ui.text(ctx, ("* " if mark == "*" else "") + label + ("/" if is_dir else ""), -84, y, colour, align="l",
+                    tail=0 if is_dir or label != full.rsplit("/", 1)[-1] else 7)
         cur = p.current()
         if cur and not cur[2]:
             for k, line in enumerate(describe(cur[1])):

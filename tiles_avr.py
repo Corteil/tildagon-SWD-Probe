@@ -1,4 +1,4 @@
-"""The tiles only an AVR (ISP link) has: Back up, and its own Flash and Memory."""
+"""The tiles only an AVR (ISP link) has: Back up, Fuses, and its own Flash and Memory."""
 import time
 
 from events.input import BUTTON_TYPES
@@ -34,6 +34,7 @@ class AvrFlashTile(Tile):
         self.gen = None
         self.stage, self.frac = 0, 0.0
         self.result = None   # (ok, text) until dismissed
+        self.restores = False   # the chosen file is a backup with its EEPROM file beside it
 
     @property
     def hide_header(self):
@@ -43,7 +44,9 @@ class AvrFlashTile(Tile):
         return ui.clip(app.selected.rsplit("/", 1)[-1], 24) if app.selected else "no file chosen"
 
     def enter(self, app):
+        from .flash_avr import settings_file
         self.cur = 1 if app.selected else 0
+        self.restores = settings_file(app.selected) is not None
         self.result = None
 
     def _writing(self):
@@ -140,18 +143,20 @@ class AvrFlashTile(Tile):
                 if i == self.cur:
                     ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
                 ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
-            ui.text(ctx, "Backs up first. Erases", 0, 50, ui.MUTED, ui.tiny_font_size)
-            ui.text(ctx, "the EEPROM settings too", 0, 66, ui.MUTED, ui.tiny_font_size)
+            ui.text(ctx, "Backs up first. Then", 0, 50, ui.MUTED, ui.tiny_font_size)
+            ui.text(ctx, "puts its settings back too" if self.restores else "erases the settings too", 0, 66,
+                    ui.MUTED, ui.tiny_font_size)
 
 
 class BackupTile(Tile):
     key = "backup"
     title = "Back up"
     colour = (0.3, 0.9, 0.7)
-    hint = "save flash and EEPROM"
+    hint = "save or restore it all"
     kinds = ("isp",)
 
     def __init__(self):
+        self.cur = 0
         self.gen = None
         self.step = ("", 0.0)   # (what, fraction) while running
         self.result = None      # (path, firmware name) once done
@@ -161,7 +166,21 @@ class BackupTile(Tile):
         return self.gen is not None   # the progress ring takes the edge of the screen
 
     def enter(self, app):
+        self.cur = 0
         self.result = None
+
+    def _restore(self, app):
+        """Pick a backup's flash file; the Flash tile does the rest."""
+        import os
+        from .flash_avr import backup_folders
+        for folder in backup_folders():
+            try:
+                if any([n.endswith("_flash.hex") for n in os.listdir(folder)]):
+                    app.open_picker("flash", folder)
+                    return
+            except OSError:
+                pass
+        app.note("No backups found")
 
     def _stop(self):
         if self.gen is not None:
@@ -177,7 +196,12 @@ class BackupTile(Tile):
 
     def update(self, app, b, delta):
         if self.gen is None:
-            if b.pressed(BUTTON_TYPES["CONFIRM"]):
+            if self.result is None and (b.pressed(BUTTON_TYPES["DOWN"]) or b.pressed(BUTTON_TYPES["UP"])):
+                self.cur = 1 - self.cur
+            elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+                if self.cur == 1:
+                    self._restore(app)
+                    return
                 avr = _avr(app)
                 if avr:
                     from .flash_avr import backup_folders
@@ -221,9 +245,12 @@ class BackupTile(Tile):
             ui.text(ctx, "in " + folder, 0, 34, ui.MUTED, ui.tiny_font_size)
             ui.text(ctx, "OK to do it again", 0, 66, ui.MUTED)
             return
-        ui.text(ctx, "Flash, EEPROM", 0, -30)
-        ui.text(ctx, "and fuses to files", 0, -10)
-        ui.text(ctx, "OK to start", 0, 30, ui.TEXT if app.link.target else ui.MUTED)
+        for i, label in enumerate(("Back up now", "Restore")):
+            y = -14 + i * 24
+            if i == self.cur:
+                ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
+            ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+        ui.text(ctx, ("Flash, EEPROM and fuses", "Flash and EEPROM")[self.cur], 0, 44, ui.MUTED, ui.tiny_font_size)
 
 
 class AvrMemoryTile(Tile):
@@ -310,3 +337,84 @@ class AvrMemoryTile(Tile):
             ui.text(ctx, label + "  " + " ".join(["%02X" % x for x in data]), 0, -42 + r * 18,
                     ui.TEXT if r == 0 else ui.MUTED, ui.tiny_font_size * 0.85)
         ui.text(ctx, "OK to enter address", 0, 74, ui.MUTED)
+
+
+class FusesTile(Tile):
+    """Shows the fuses, and writes one of the presets: pick it, see what changes, OK twice."""
+    key = "fuses"
+    title = "Fuses"
+    colour = (1.0, 0.8, 0.3)
+    hint = "clock, brown-out"
+    kinds = ("isp",)
+
+    def __init__(self):
+        self.cur = 0       # 0 = the chip as it is, then the presets
+        self.armed = 0     # OKs so far on the chosen preset
+
+    def enter(self, app):
+        self.cur = self.armed = 0
+
+    def back(self, app):
+        if self.armed:
+            self.armed = 0
+            return True
+        return False
+
+    def update(self, app, b, delta):
+        from .flash_avr import PRESETS
+        for name, d in (("DOWN", 1), ("RIGHT", 1), ("UP", -1), ("LEFT", -1)):
+            if b.pressed(BUTTON_TYPES[name]):
+                self.cur, self.armed = (self.cur + d) % (len(PRESETS) + 1), 0
+                return
+        if b.pressed(BUTTON_TYPES["CONFIRM"]) and self.cur:
+            avr = _avr(app)
+            if avr is None:
+                return
+            preset = PRESETS[self.cur - 1]
+            if app.link.fuses[:3] == preset[1:]:
+                app.note("Already set so")
+            elif self.armed < 2:
+                self.armed += 1
+            else:
+                self.armed = 0
+                self._write(app, avr, preset)
+
+    def _write(self, app, avr, preset):
+        from .leds import DONE, FAILED
+
+        def go():
+            app.link.fuses = avr.write_fuses(*preset[1:])
+        if app.attempt(go, "Fuses written and checked"):
+            self.cur = 0
+            app.link.leds.show(DONE)
+            return
+        try:
+            avr.here()
+            app.link.fuses = avr.isp.fuses()   # whatever they are now
+        except Exception:
+            app.link.release()
+        app.link.leds.show(FAILED)
+
+    def draw(self, app, ctx):
+        from .flash_avr import PRESETS, explain
+        ui.icon(ctx, self.key, 0, -70, 14, self.colour)
+        now = app.link.fuses[:3] if app.link.fuses else None
+        if self.cur == 0:
+            ui.text(ctx, "Chip now", 0, -44, ui.TEXT, ui.label_font_size)
+            fuses = now
+        else:
+            fuses = PRESETS[self.cur - 1][1:]
+            ui.text(ctx, PRESETS[self.cur - 1][0], 0, -44, self.colour, ui.label_font_size)
+        if fuses is None:
+            ui.text(ctx, "connect first", 0, -4, ui.MUTED)
+        else:
+            lines = explain(*fuses)
+            old = explain(*now) if now else lines
+            for k, line in enumerate(lines):   # amber: this is what would change
+                ui.text(ctx, line, 0, -20 + k * 18, ui.WARN if line != old[k] else ui.TEXT)
+            ui.text(ctx, "L %02X  H %02X  E %02X" % tuple(fuses), 0, 36, ui.MUTED)
+        if self.armed:
+            ui.text(ctx, ("OK to change the fuses", "Sure? OK to write")[self.armed - 1], 0, 58, ui.WARN)
+            ui.text(ctx, "Cancel to leave them", 0, 76, ui.MUTED, ui.tiny_font_size)
+        else:
+            ui.text(ctx, "OK to choose" if self.cur else "up/down: presets", 0, 58, ui.MUTED)

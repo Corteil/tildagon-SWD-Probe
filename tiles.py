@@ -7,7 +7,7 @@ from . import ui, uf2
 from .filepicker import FilesTile
 from .leds import RX, TX
 from .tile import ListTile, Tile, flasher_for as _flasher
-from .tiles_avr import AvrFlashTile, AvrMemoryTile, BackupTile
+from .tiles_avr import AvrFlashTile, AvrMemoryTile, BackupTile, FusesTile
 
 STAGES = ("Erase", "Program", "Verify")
 BAUDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
@@ -863,4 +863,4 @@ class SettingsTile(ListTile):
 
 
 TILES = [ConnectTile(), FlashTile(), AvrFlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(),
-         BackupTile(), AvrMemoryTile(), SettingsTile()]
+         BackupTile(), AvrMemoryTile(), FusesTile(), SettingsTile()]
