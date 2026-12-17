@@ -73,7 +73,7 @@ Copy the app files to the badge, for example with `mpremote`:
 ```sh
 mpremote fs mkdir :apps/swd_programmer
 for f in __init__.py app.py ui.py tile.py tiles.py filepicker.py leds.py pincheck.py \
-         swd_rp2350.py flash_rp2350.py flash_rp2040.py targets.py uf2.py \
+         swd_rp2350.py flash_rp2350.py flash_rp2040.py isp_avr.py targets.py uf2.py \
          metadata.json tildagon.toml; do
   mpremote fs cp $f :apps/swd_programmer/$f
 done
@@ -98,12 +98,14 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `swd_rp2350.py` | SWD driver: bit-bang through the ESP32-S3 GPIO registers, debug port and memory access, core control |
 | `flash_rp2350.py` | RP2350 flashing, and the parts shared with the RP2040 (size detection, stages, verify) |
 | `flash_rp2040.py` | RP2040 flashing |
-| `targets.py` | Target profiles (RP2040, RP2350, generic Cortex-M) |
+| `isp_avr.py` | AVR serial programming (ISP) link: programming mode, signature, fuses (read-only so far) |
+| `targets.py` | Target profiles (RP2040, RP2350, generic Cortex-M, ATtiny85) |
 | `uf2.py` | `.uf2` and `.bin` reading and checking |
 | `leds.py` | The three activity LEDs |
 | `tools/` | `swd_orientation.py` (find mis-wired SWD pins), `capture_swd.sh` and `swd_bits.py` (decode a logic-analyser capture) |
 | `test_firmware/` | A small Pico SDK program (blinks the LED, prints ticks, echoes UART input) used to test the app |
-| `plans/AVR_ISP.md` | Planned: an AVR ISP mode (ATtiny85 first, for the Space Unicorn hexpansion) on the same proto board |
+| `tests/` | `test_isp.py`: the ISP link and its screens on a PC, against a simulated ATtiny85 |
+| `plans/AVR_ISP.md` | In progress: an AVR ISP mode (ATtiny85 first, for the Space Unicorn hexpansion) on the same proto board |
 
 ## How it works
 
@@ -160,12 +162,15 @@ the bootrom. On the RP2040 it uses the separate rescue debug port.
 - **A very long halt can upset a target's USB.** Halting a Pico for a long time makes the host give up
   enumerating it; unplug and replug the Pico.
 
-## Planned: AVR ISP
+## In progress: AVR ISP
 
 [`plans/AVR_ISP.md`](plans/AVR_ISP.md) adds a second link type beside SWD: AVR serial programming,
 to flash, verify and back up an ATtiny85 (the Space Unicorn hexpansion's chip) from the badge. It
 uses the same proto board and header; a lead takes HS_F/HS_G/HS_H/HS_I, 3V3 and GND to the
-target's 6-pin ISP header. Not started.
+target's 6-pin ISP header. Step 1 is written: choose **ATtiny85** as the target on the Connect tile
+and Connect holds the chip in programming mode (green LED) and shows its signature, fuses and lock
+bits; Disconnect lets it run again. Settings has the ISP speed, which way round the lead is, and a
+Pin check that finds a crossed lead. Nothing is written to the chip yet.
 
 ## Development notes
 

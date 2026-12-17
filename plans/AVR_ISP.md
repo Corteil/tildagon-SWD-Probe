@@ -1,6 +1,6 @@
 # SWD Programmer: an AVR ISP mode
 
-Plan, 2026-12-16. Not started.
+Plan, 2026-12-16. **Step 1 done 2026-12-17:** Pin check and Connect on the dev Space Unicorn gave signature 1E 93 0B, fuses E2 / DF / FF, lock FF.
 
 **Goal:** flash, verify and back up an ATtiny85 from the badge, with no Atmel-ICE: first of all the
 Space Unicorn hexpansion's firmware, which can't be updated any other way today.

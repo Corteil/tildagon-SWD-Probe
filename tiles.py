@@ -1,5 +1,4 @@
-"""The tiles other than Files. Connect, Memory and Core drive the SWD link; Flash is a
-dry run, and pin check and slot power are still stubs."""
+"""The tiles other than Files. Connect and Settings serve both link types; the others are for SWD."""
 import time
 
 from events.input import BUTTON_TYPES
@@ -56,6 +55,7 @@ class ConnectTile(ListTile):
     title = "Connect"
     colour = (0.3, 0.8, 1.0)
     hint = "wake and read IDCODE"
+    kinds = ("swd", "isp")
 
     def summary(self, app):
         t = app.link.target
@@ -65,12 +65,18 @@ class ConnectTile(ListTile):
         from .targets import TARGETS
         link = app.link
         name = "auto" if link.choice < 0 else TARGETS[link.choice].name
-        return ["Disconnect" if link.target else "Connect", "< Target: %s >" % name, "Read debug ID", "ID Flash"]
+        rows = ["Disconnect" if link.target else "Connect", "< Target: %s >" % name]
+        return rows if link.kind == "isp" else rows + ["Read debug ID", "ID Flash"]
 
     def adjust(self, app, i, d):
         from .targets import TARGETS
         if i == 1:
-            app.link.choice = (app.link.choice + 1 + d) % (len(TARGETS) + 1) - 1
+            link = app.link
+            was = link.kind
+            choice = (link.choice + 1 + d) % (len(TARGETS) + 1) - 1
+            if (TARGETS[choice].kind if choice >= 0 else "swd") != was:
+                link.close()   # the pins change jobs, and a held AVR must be let go
+            link.choice = choice
 
     def act(self, app, i):
         link = app.link
@@ -107,6 +113,14 @@ class ConnectTile(ListTile):
     def draw(self, app, ctx):
         super().draw(app, ctx)
         t = app.link.target
+        if app.link.kind == "isp":
+            if t:
+                low, high, ext, lock = app.link.fuses
+                ui.text(ctx, "signature %02X %02X %02X" % tuple(t.signature), 0, 22, ui.OK)
+                ui.text(ctx, "fuses L %02X  H %02X  E %02X" % (low, high, ext), 0, 44)
+                ui.text(ctx, "lock %02X%s" % (lock, " (none)" if lock & 3 == 3 else " (LOCKED)"), 0, 66,
+                        ui.MUTED if lock & 3 == 3 else ui.WARN)
+            return
         if t and t.flash_size:
             # known once ID Flash, Flash or Erase all has read the chip; the profile's size is only a guess
             known = app.link.flash_text
@@ -663,10 +677,13 @@ class SettingsTile(ListTile):
     title = "Settings"
     colour = (0.8, 0.8, 0.85)
     hint = "speed, port, rescue, power"
+    kinds = ("swd", "isp")
+    IDS = {"swd": ("speed", "slot", "rescue", "check", "power"),   # the rows for each link type
+           "isp": ("speed", "slot", "lead", "check", "power")}
 
     def __init__(self):
         super().__init__()
-        self.armed = None   # index of the row waiting for a second OK (rescue, slot power)
+        self.armed = None   # id of the row waiting for a second OK (rescue, slot power)
         self.check = None   # the Pin check generator while its results are on screen
         self.lines = []     # result lines of the Pin check: (text, ok)
 
@@ -689,7 +706,7 @@ class SettingsTile(ListTile):
         from . import pincheck
         app.link.close()
         self.lines = [("starting...", None)]
-        self.check = pincheck.run(app.link.port)
+        self.check = pincheck.run(app.link.port, app.link.kind)
 
     def update(self, app, b, delta):
         if self.check is None and not self.lines:
@@ -711,26 +728,53 @@ class SettingsTile(ListTile):
         return False
 
     def _speed(self, app):
-        for i, (us, _name) in enumerate(SPEEDS):
-            if us == app.link.delay_us:
-                return i
-        return 2
+        """(the speeds for this link type, index of the one in use)"""
+        link = app.link
+        if link.kind == "isp":
+            from .isp_avr import SPEEDS as speeds
+            now = link.isp_delay_us
+        else:
+            speeds, now = SPEEDS, link.delay_us
+        return speeds, [us for us, _name in speeds].index(now)
 
     def rows(self, app):
-        return ["< SWD %s >" % SPEEDS[self._speed(app)][1],
-                "< Slot %d >" % app.link.port,
-                "OK to confirm rescue" if self.armed == 2 else "Rescue DP",
-                "Pin check", "OK to cycle power" if self.armed == 4 else "Slot power"]
+        return [self._row(app, r) for r in self.IDS[app.link.kind]]
+
+    def _row(self, app, r):
+        link = app.link
+        if r == "speed":
+            speeds, i = self._speed(app)
+            return "< %s %s >" % (link.kind.upper(), speeds[i][1])
+        if r == "slot":
+            return "< Slot %d >" % link.port
+        if r == "lead":
+            from .isp_avr import LEADS
+            return "< Lead %s >" % LEADS[link.isp_lead][1]
+        if r == "rescue":
+            return "OK to confirm rescue" if self.armed == r else "Rescue DP"
+        if r == "power":
+            return "OK to cycle power" if self.armed == r else "Slot power"
+        return "Pin check"
 
     def adjust(self, app, i, d):
         link = app.link
-        if i == 0:
-            link.delay_us = SPEEDS[(self._speed(app) + d) % len(SPEEDS)][0]
-            if link.swd:
-                link.swd.delay_us = link.delay_us
-        elif i == 1:
+        r = self.IDS[link.kind][i]
+        if r == "speed":
+            speeds, k = self._speed(app)
+            us = speeds[(k + d) % len(speeds)][0]
+            if link.kind == "isp":
+                link.isp_delay_us = us
+            else:
+                link.delay_us = us
+            if link.driver:
+                link.driver.delay_us = us
+        elif r == "slot":
             link.close()  # the pins belong to the old slot
             link.port = (link.port - 1 + d) % 6 + 1
+        elif r == "lead":
+            from .isp_avr import LEADS
+            link.close()  # the pins change jobs
+            link.isp_lead = (link.isp_lead + d) % len(LEADS)
 
     def _rescue(self, app):
         """Rescue reset. RP2350: both cores end up in the bootrom. RP2040: a reset through the
@@ -789,18 +833,19 @@ class SettingsTile(ListTile):
             app.note("Slot %d power cycled" % port)
 
     def act(self, app, i):
-        if i in (2, 4):
-            if self.armed == i:
+        r = self.IDS[app.link.kind][i]
+        if r in ("rescue", "power"):
+            if self.armed == r:
                 self.armed = None
-                if i == 2:
+                if r == "rescue":
                     self._rescue(app)
                 else:
                     self._slot_power(app)
             else:
-                self.armed = i
+                self.armed = r
             return
         self.armed = None
-        if i == 3:
+        if r == "check":
             self._start_check(app)
 
     def draw(self, app, ctx):
