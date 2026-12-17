@@ -1,7 +1,14 @@
 # SWD Programmer: an AVR ISP mode
 
 Plan, 2026-12-16. **Step 1 done 2026-12-17:** Pin check and Connect on the dev Space Unicorn gave signature 1E 93 0B, fuses E2 / DF / FF, lock FF.
-Step 2 written the same day (PC tests pass), not yet tried on the chip.
+**Step 2 done 2026-12-17:** the backup's flash file equals firmware 3.0's `main.hex` over all 8192 bytes.
+**Step 3 flashing done 2026-12-17:** firmware 2.2, then 3.0, flashed from the badge; a backup after each equals its hex file over
+all 8192 bytes. Still to do: the register tests (`test_registers.py`) with the board back in a slot, and the failed pattern on
+the real LEDs.
+
+Found in that backup: EEPROM byte 0, the firmware's "settings are valid" marker, was C5 instead of 5E, and
+byte 0x0EF was FE. The Space Unicorn runs with brown-out detection off (high fuse DF), which is known to let
+an AVR damage its EEPROM as power falls. For step 4: consider a preset with high fuse **DD** (2.7 V).
 
 **Goal:** flash, verify and back up an ATtiny85 from the badge, with no Atmel-ICE: first of all the
 Space Unicorn hexpansion's firmware, which can't be updated any other way today.

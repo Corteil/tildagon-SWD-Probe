@@ -1,10 +1,14 @@
 """Base classes shared by the tiles, and the link state they all show."""
 from . import ui
+from .leds import HELD
 from .targets import TARGETS
 
 
 def flasher_for(link):
     """A Flasher for the connected chip, or None when there is no flash algorithm for it."""
+    if link.isp and link.target:
+        from .flash_avr import AVR
+        return AVR(link)
     if not (link.swd and link.target):
         return None
     if link.target.name == "RP2350":
@@ -64,6 +68,13 @@ class Link:
             self.swd = SWD.from_port(self.port, self.delay_us)
             self.leds = Leds(HexpansionConfig(self.port).ls_pin)
 
+    def release(self):
+        """Let a held AVR run its firmware, but keep the LEDs for the pattern they are showing."""
+        self.isp.leave()
+        self.isp = self.target = self.fuses = None
+        self.leds.hold(HELD, False)
+        self.state = "no link"
+
     def close(self):
         if self.swd is not None:
             self.swd.disable()
@@ -81,7 +92,7 @@ class Link:
         It stays held, with its own firmware stopped, until close()."""
         from system.hexpansion.config import HexpansionConfig
         from .isp_avr import ISP
-        from .leds import HELD, Leds
+        from .leds import Leds
         self.close()
         t = TARGETS[self.choice]
         self.isp = ISP.from_port(self.port, self.isp_delay_us, self.isp_lead)

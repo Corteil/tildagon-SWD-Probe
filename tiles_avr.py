@@ -1,4 +1,4 @@
-"""The tiles only an AVR (ISP link) has: Back up, and its own Memory."""
+"""The tiles only an AVR (ISP link) has: Back up, and its own Flash and Memory."""
 import time
 
 from events.input import BUTTON_TYPES
@@ -20,6 +20,128 @@ def _stamp():
     t = time.localtime()
     # until the badge has the time over WiFi its clock counts from 2000
     return "%04d%02d%02d-%02d%02d%02d" % tuple(t[:6]) if t[0] >= 2024 else "undated"
+
+
+class AvrFlashTile(Tile):
+    key = "flash"
+    title = "Flash"
+    colour = (1.0, 0.5, 0.2)
+    kinds = ("isp",)
+    STAGES = ("Back up", "Erase", "Write", "Verify")
+
+    def __init__(self):
+        self.cur = 0
+        self.gen = None
+        self.stage, self.frac = 0, 0.0
+        self.result = None   # (ok, text) until dismissed
+
+    @property
+    def hide_header(self):
+        return self.gen is not None or self.result is not None   # the ring has the edge of the screen
+
+    def summary(self, app):
+        return ui.clip(app.selected.rsplit("/", 1)[-1], 24) if app.selected else "no file chosen"
+
+    def enter(self, app):
+        self.cur = 1 if app.selected else 0
+        self.result = None
+
+    def _writing(self):
+        from .flash_avr import ERASE, WRITE
+        return self.gen is not None and self.stage in (ERASE, WRITE)
+
+    def back(self, app):
+        if self._writing():   # a half-written chip is no use: see it through
+            app.note("Writing: wait")
+            return True
+        if self.gen is not None:
+            self.gen.close()
+            self.gen = None
+            app.note("Stopped" if self.stage else "Stopped, chip unchanged")
+            return True
+        if self.result:
+            self.result = None
+            return True
+        return False
+
+    def _start(self, app):
+        avr = _avr(app)
+        if avr is None:
+            return
+        if not app.selected:
+            app.note("No file selected")
+            return
+        from .flash_avr import backup_folders
+        if app.attempt(lambda: avr.check(app.selected)):
+            self.stage, self.frac, self.result = 0, 0.0, None
+            self.gen = avr.run(app.selected, backup_folders(), _stamp())
+
+    def _step(self, app):
+        from .flash_avr import AVR, DONE, ERASE
+        from .leds import DONE as LED_DONE, FAILED
+        link = app.link
+        try:
+            self.stage, self.frac = next(self.gen)
+            if self.stage < DONE:
+                return
+            self.gen = None
+            self.result = (True, "Verified, chip running")
+            link.release()
+            link.leds.show(LED_DONE)
+        except Exception as e:
+            print("avr: flash failed:", repr(e))
+            self.gen = None
+            self.result = (False, str(e)[:40] or type(e).__name__)
+            if self.stage < ERASE:
+                app.note("The chip is unchanged")
+            try:
+                AVR(link).here()   # still held: choose Start again, no need to reconnect
+            except Exception:
+                link.release()
+            link.leds.show(FAILED)
+
+    def update(self, app, b, delta):
+        if self.gen is not None:
+            self._step(app)
+        elif self.result:
+            if b.pressed(BUTTON_TYPES["CONFIRM"]):
+                self.result = None
+        elif b.pressed(BUTTON_TYPES["DOWN"]) or b.pressed(BUTTON_TYPES["UP"]):
+            self.cur = 1 - self.cur
+        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+            if self.cur == 0:
+                app.open_picker(self.key)
+            else:
+                self._start(app)
+
+    def draw(self, app, ctx):
+        if self.gen is not None:
+            ui.ring(ctx, (self.stage + self.frac) / len(self.STAGES), self.colour)
+        elif self.result:
+            ui.ring(ctx, 1.0, ui.OK if self.result[0] else ui.BAD)
+        ui.icon(ctx, self.key, 0, -62, 16, self.colour)
+        name = app.selected.rsplit("/", 1)[-1] if app.selected else "no file chosen"
+        ui.text(ctx, name, 0, -30, ui.TEXT if app.selected else ui.MUTED, tail=7)
+        if self.gen is not None:
+            ui.text(ctx, "%s  %d%%" % (self.STAGES[self.stage], int(self.frac * 100)), 0, 0, self.colour,
+                    ui.label_font_size)
+            ui.bar(ctx, -70, 18, 140, 8, self.frac, self.colour)
+            if self._writing():
+                ui.text(ctx, "Don't unplug", 0, 44, ui.WARN)
+            else:
+                ui.text(ctx, "Cancel to stop", 0, 44, ui.MUTED)
+        elif self.result:
+            ok, text = self.result
+            ui.text(ctx, "Done" if ok else "Failed", 0, 0, ui.OK if ok else ui.BAD, ui.label_font_size)
+            ui.text(ctx, text, 0, 28, ui.MUTED if ok else ui.TEXT)
+        else:
+            for i, label in enumerate(("Choose file", "Start")):
+                y = -2 + i * 24
+                if i == self.cur:
+                    ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
+                ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+            ui.text(ctx, "Backs up first. Erases", 0, 50, ui.MUTED, ui.tiny_font_size)
+            ui.text(ctx, "the EEPROM settings too", 0, 66, ui.MUTED, ui.tiny_font_size)
 
 
 class BackupTile(Tile):
@@ -141,7 +263,7 @@ class AvrMemoryTile(Tile):
                     rows.append(("F %04X" % p, avr.read_flash(p, self.WIDTH)))
                 else:
                     rows.append(("E %04X" % (p - fs), avr.read_eeprom(p - fs, self.WIDTH)))
-            avr.check()
+            avr.here()
             self.rows = rows
         if not app.attempt(go):
             app.link.close()

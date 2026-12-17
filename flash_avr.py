@@ -1,14 +1,18 @@
-"""Reading an AVR's memories over ISP, and backing them up to files.
+"""An AVR's memories over ISP: reading, backing up to files, and flashing.
 
-Reading only so far; erase and program come next (plans/AVR_ISP.md, step 3).
+Flashing always backs the chip up first: an erase takes the EEPROM (its settings) as well.
 """
 import os
+import time
 
 from . import ihex
 from .isp_avr import ISPError
+from .leds import WRITING
 
 STEP = 256   # bytes read per generator step, so the screen keeps moving
 FW_TEXT = b"SpaceUnicorn fw "
+BIGGEST = 8 << 10   # flash of the largest chip here, for looking at a file with none connected
+BACKUP, ERASE, WRITE, VERIFY, DONE = range(5)   # stages of AVR.run()
 
 
 def backup_folders():
@@ -21,6 +25,46 @@ def backup_folders():
     except OSError:
         pass
     return folders
+
+
+def firmware_folder():
+    """Where the file browser opens: the first firmware folder that exists, or None."""
+    for f in backup_folders():
+        f = f.rsplit("/", 1)[0]
+        try:
+            os.listdir(f)
+            return f
+        except OSError:
+            pass
+    return None
+
+
+def load(path, size):
+    """(image, start, end) of a .hex or .bin file, after checking it could be firmware for an AVR
+    with `size` bytes of flash. Raises HexError with a message for the screen."""
+    if path.lower().endswith(".hex"):
+        image, lo, hi = ihex.read(path, size)
+    else:
+        hi = os.stat(path)[6]
+        if hi > size:
+            raise ihex.HexError("Too big for the chip")
+        if hi == 0:
+            raise ihex.HexError("File is empty")
+        image, lo = bytearray(b"\xff" * size), 0
+        with open(path, "rb") as f:
+            image[:hi] = f.read()
+    if image[1] >> 4 != 0xC:   # every program starts by jumping over its vector table (RJMP)
+        raise ihex.HexError("Not AVR firmware")
+    return image, lo, hi
+
+
+def about(path):
+    """Two lines for the confirm screen: how much flash it fills, and the firmware's name."""
+    try:
+        image, lo, hi = load(path, BIGGEST)
+    except (OSError, ihex.HexError):
+        return None   # the verdict says what is wrong
+    return ["%d bytes to flash" % (hi - lo), firmware_name(image) or "unknown firmware"]
 
 
 def _makedirs(path):
@@ -48,7 +92,8 @@ class AVR:
     """The memories of the chip an ISP link holds in programming mode."""
 
     def __init__(self, link):
-        self.isp, self.target, self.fuses = link.isp, link.target, link.fuses
+        self.isp, self.target, self.fuses, self.leds = link.isp, link.target, link.fuses, link.leds
+        self.CHIP = link.target.name
 
     def read_flash(self, addr, n):
         cmd = self.isp.cmd   # bytes are in words: low byte 0x20, high byte 0x28, at the word address
@@ -59,10 +104,72 @@ class AVR:
         cmd = self.isp.cmd
         return bytes([cmd(0xA0, a >> 8, a & 0xFF) & 0xFF for a in range(addr, addr + n)])
 
-    def check(self):
+    def check(self, path):
+        """Could this file be flashed to this chip? Raises with the reason if not."""
+        load(path, self.target.flash_size)
+
+    def here(self):
         """A chip that came loose or lost step reads as plausible rubbish: ask who it is again."""
         if self.isp.signature() != self.target.signature:
             raise ISPError("Lost the chip: check the lead")
+
+    # --- flashing ---
+    def _ready(self, ms):
+        """Wait out an erase or write: its datasheet time first, then until the chip says ready."""
+        time.sleep_ms(ms)
+        for _ in range(50):
+            if not self.isp.cmd(0xF0, 0, 0) & 1:
+                return
+            time.sleep_ms(1)
+        raise ISPError("The chip stayed busy")
+
+    def erase(self):
+        self.isp.cmd(0xAC, 0x80, 0)
+        self._ready(10)
+
+    def write_page(self, addr, data):
+        cmd = self.isp.cmd
+        for i in range(0, len(data), 2):   # into the page buffer, low byte first
+            cmd(0x40, 0, i >> 1, data[i])
+            cmd(0x48, 0, i >> 1, data[i + 1])
+        cmd(0x4C, addr >> 9, addr >> 1 & 0xFF)
+        self._ready(5)
+
+    def run(self, path, folders, stamp):
+        """Generator yielding (stage, fraction): back up, erase, write, verify, DONE. Blue is lit
+        while the chip is being changed; stopping between ERASE and VERIFY leaves it half written."""
+        t = self.target
+        image = load(path, t.flash_size)[0]
+        yield BACKUP, 0.0
+        for what, frac in self.backup(folders, stamp):
+            if isinstance(frac, str):
+                print("avr: backed up to", what)
+            else:
+                yield BACKUP, frac
+        yield ERASE, 0.0
+        self.here()
+        self.leds.hold(WRITING, True)
+        try:
+            self.erase()
+            yield ERASE, 1.0
+            page = t.page_size
+            for a in range(0, t.flash_size, page):
+                data = image[a:a + page]
+                if any([b != 0xFF for b in data]):   # blank pages are already FF
+                    self.write_page(a, data)
+                    yield WRITE, (a + page) / t.flash_size
+            self.here()
+        finally:
+            self.leds.hold(WRITING, False)
+        for a in range(0, t.flash_size, STEP):
+            got = self.read_flash(a, STEP)
+            if got != bytes(image[a:a + STEP]):
+                self.here()
+                k = [g == w for g, w in zip(got, image[a:a + STEP])].index(False)
+                raise ISPError("Verify failed at %04X" % (a + k))
+            yield VERIFY, (a + STEP) / t.flash_size
+        self.here()   # a lost chip could read as a blank end
+        yield DONE, 1.0
 
     def backup(self, folders, stamp):
         """Generator yielding (what, fraction done). Reads flash and EEPROM twice and compares, then
@@ -77,7 +184,7 @@ class AVR:
             for again in (False, True):
                 for a in range(0, size, STEP):
                     got = read(a, min(STEP, size - a))
-                    self.check()
+                    self.here()
                     if not again:
                         image[a:a + len(got)] = got
                     elif bytes(image[a:a + len(got)]) != got:

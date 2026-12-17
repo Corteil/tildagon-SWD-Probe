@@ -32,6 +32,7 @@ class Tiny:
         self.sig, self.powered, self.deaf = sig, powered, deaf
         self.last = {}
         self.flash, self.eeprom = bytearray(b"\xff" * 8192), bytearray(b"\xff" * 512)
+        self.buf, self.busy, self.writes, self.stuck = bytearray(b"\xff" * 64), 0, 0, None
         self.flip = None   # count of commands until one reply gets a wrong bit
         self.restart()
 
@@ -55,9 +56,32 @@ class Tiny:
                 self.bits = 0
                 self.out = self.reply()
                 if len(self.rx) == 4:
+                    if self.programming:
+                        self.change(*self.rx)
                     self.rx = []
             else:
                 self.out = self.out << 1 & 0xFF
+
+    def change(self, a, b, c, d):
+        if a == 0xF0:
+            self.busy = max(0, self.busy - 1)
+            return
+        check(not self.busy or a != 0x4C, "wrote a page while busy")
+        if a == 0xAC and b & 0xE0 == 0x80:
+            self.flash[:], self.eeprom[:] = b"\xff" * 8192, b"\xff" * 512
+            self.busy, self.writes = 3, self.writes + 1
+        elif a == 0xAC and b != 0x53:
+            check(False, "touched a fuse: %02X" % b)
+        elif a in (0x40, 0x48):
+            self.buf[(c & 31) * 2 + (a >> 3 & 1)] = d
+        elif a == 0x4C:
+            at = (b << 8 | c) * 2 & ~63
+            for i in range(64):   # programming only clears bits
+                self.flash[at + i] &= self.buf[i]
+            if self.stuck is not None and at <= self.stuck < at + 64:
+                self.flash[self.stuck] ^= 1
+            self.buf[:] = b"\xff" * 64
+            self.busy, self.writes = 3, self.writes + 1
 
     def reply(self):
         rx = self.rx
@@ -74,6 +98,8 @@ class Tiny:
                 self.flip -= 1
                 if self.flip == 0:
                     return 0x5A
+            if rx[0] == 0xF0:
+                return 1 if self.busy else 0
             if rx[0] in (0x20, 0x28):
                 return self.flash[(rx[1] << 8 | rx[2]) * 2 + (rx[0] >> 3 & 1)]
             if rx[0] == 0xA0:
@@ -307,7 +333,7 @@ def shown():
 check([t.key for t in app.tiles] == ["connect", "flash", "files", "memory", "core", "serial", "settings"], "SWD tiles")
 press("CONFIRM", "DOWN", "LEFT")
 check(app.link.kind == "isp" and "ATtiny85" in shown(), shown())
-check([t.key for t in app.tiles] == ["connect", "backup", "memory", "settings"], "ISP tiles")
+check([t.key for t in app.tiles] == ["connect", "flash", "files", "backup", "memory", "settings"], "ISP tiles")
 gpio.chip = Tiny(*HS)
 press("UP", "CONFIRM")
 check("signature 1E 93 0B" in shown() and "L E2  H DF  E FF" in shown() and "ATtiny85 held" in shown(), shown())
@@ -427,7 +453,7 @@ def run_backup():
     check(False, "backup never ended")
 
 
-press("RIGHT", "CONFIRM")
+press("RIGHT", "RIGHT", "RIGHT", "CONFIRM")
 run_backup()
 check("Backed up" in shown() and "SpaceUnicorn fw 3.0" in shown(), shown())
 stem = folder + "/ATtiny85_20261217-210530"
@@ -493,5 +519,130 @@ app.active._set_addr("3ff")
 check("F 03F8  " in shown() and "E 0000  " in shown(), shown())
 app.active._set_addr("5000")
 check("No memory at 5000" in app._toast, app._toast)
+
+# --- flashing ---
+new = bytearray(b"\xff" * 1024)
+new[:500] = bytes(rnd.randrange(256) for _ in range(500))
+new[640:700] = bytes(rnd.randrange(256) for _ in range(60))   # a blank page between
+new[1] = 0xC0
+new[200:220] = b"SpaceUnicorn fw 9.9\0"
+ihex.write(tmp.name + "/new.hex", new)
+old, old_ee = bytes(chip.flash[:1024]), bytes(chip.eeprom)
+flash_avr.firmware_folder = lambda: tmp.name
+press("CANCEL", "LEFT", "LEFT", "LEFT", "CONFIRM")
+check(app.active.key == "flash" and "no file chosen" in shown(), shown())
+press("CONFIRM")
+check(app.active.key == "files" and "b.hex" in shown() and tmp.name in shown(), shown())
+while "new.hex" not in app.active.picker.current()[0]:
+    press("DOWN")
+press("CONFIRM")
+check("560 bytes" not in shown() and "700 bytes to flash" in shown() and "fw 9.9" in shown()
+      and "Suits ATtiny85" in shown(), shown())
+press("CONFIRM")
+check(app.active.key == "flash" and app.active.kinds == ("isp",) and app.selected.endswith("new.hex"), shown())
+
+
+def flash(stop_at=None):
+    """Press Start and run to the end; returns the LEDs seen lit, by stage."""
+    app.active.cur = 1
+    press("CONFIRM")
+    seen = {}
+    for _ in range(200):
+        if app.active.gen is None:
+            return seen
+        if app.active.stage == stop_at:
+            press("CANCEL")
+            return seen
+        shown()
+        app.update(50)
+        seen.setdefault(app.active.stage, set()).add(tuple(p.v for p in LS[:2]))
+    check(False, "flash never ended")
+
+
+was = chip.writes
+flash(stop_at=0)
+check("unchanged" in app._toast and app.active.gen is None and chip.writes == was, "stopped in the backup")
+n = len(os.listdir(folder))
+seen = flash()
+check(app.active.result == (True, "Verified, chip running"), app.active.result)
+check(bytes(chip.flash[:1024]) == bytes(new) and set(chip.flash[1024:]) == {0xFF}, "flashed")
+check(chip.writes - was == 1 + 8 + 1, "one erase, only pages with something in them: %d" % (chip.writes - was))
+check(released() and not chip.programming and app.link.state == "no link", "chip let go")
+made = sorted(set(os.listdir(folder)))
+check(len(made) == n + 3, "backed up first")
+last = folder + "/" + [x for x in made if x.endswith("_flash.hex")][-1]
+check(ihex.read(last, 1024)[0] == old and ihex.read(last.replace("_flash", "_eeprom"), 512)[0] == old_ee, "with what was there")
+check(seen[0] == {(0, 1)} and (0, 0) in seen[2] and seen[3] == {(0, 1)}, "blue only while writing: %r" % seen)
+blinks, v = 0, 1
+for _ in range(60):
+    stubs.t += 40
+    app.update(40)
+    blinks += v == 1 and LS[0].v == 0
+    check(LS[1].v == 1 and LS[2].v == 1, "only green in the done pattern")
+    v = LS[0].v
+check(blinks >= 2 and LS[0].v == 1, "green blinks, then dark")
+press("CONFIRM")
+app.active.cur = 1
+press("CONFIRM")
+check("Not connected" in app._toast, app._toast)
+
+app.link.connect()
+chip.stuck = 130                       # a bad cell: verify must catch it and say where
+flash()
+check(app.active.result == (False, "Verify failed at 0082") and app.link.state == "held", app.active.result)
+lit = set()
+for _ in range(30):
+    stubs.t += 45
+    app.update(45)
+    lit.add(tuple(p.v for p in LS[:3]))
+check((0, 0, 0) in lit and (1, 1, 1) in lit, "all blink")
+stubs.t += 3000
+app.update(50)
+check(LS[0].v == 0 and LS[1].v == 1, "green again: still held")
+chip.stuck = None
+press("CONFIRM")
+check(flash() and app.active.result[0], "retry without reconnecting")
+
+app.link.connect()
+press("CONFIRM")
+app.active.cur = 1
+press("CONFIRM")
+while app.active.stage < 2:
+    app.update(50)
+press("CANCEL")
+check("wait" in app._toast and app.active.gen is not None, "no stopping half way")
+chip.powered = False                   # the lead comes off while writing
+for _ in range(60):
+    if app.active.gen is None:
+        break
+    app.update(50)
+check(app.active.result[0] is False and app.link.state == "no link" and released(), app.active.result)
+check(LS[1].v in (0, 1) and app.link.leds.held == [0, 0, 0], "blue and green let go")
+chip.powered = True
+app.link.connect()
+
+was = chip.writes
+bad_folder = tmp.name + "/dead2/backups"
+os.mkdir = lambda p: None
+flash_avr.backup_folders = lambda: [bad_folder]
+press("CONFIRM")
+flash()
+check(app.active.result[0] is False and chip.writes == was, "no backup, no erase")
+os.mkdir = real_mkdir
+press("CONFIRM")
+for name, data, why in (("ee.bin", b"\xc5\x07" + bytes(60), "Not AVR"), ("big.bin", b"\x00\xc0" * 600, "Too big"),
+                        ("none.bin", b"", "empty")):
+    with open(tmp.name + "/" + name, "wb") as fh:
+        fh.write(data)
+    app.selected = tmp.name + "/" + name
+    app.active.cur = 1
+    press("CONFIRM")
+    check(why in app._toast and app.active.gen is None and chip.writes == was, app._toast)
+app.active = app.tiles[0]
+app.index = 0
+app.active.cur = 1
+press("RIGHT")
+check(app.link.kind == "swd" and app.selected is None, "a hex file is not offered to an SWD chip")
+check(app.tile("flash").kinds == ("swd",), "SWD has its own Flash tile")
 t85.flash_size = 8192
 print("%d checks pass" % checks)

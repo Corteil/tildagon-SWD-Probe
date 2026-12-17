@@ -37,7 +37,7 @@ class SWDApp(app.App):
         self.link = Link()
         self.index = 0
         self.active = None  # the open tile, or None on the carousel
-        self.selected = None  # path of the .uf2/.bin chosen for Flash
+        self.selected = None  # path of the file chosen for Flash
         self._slide = 0.0  # 1 -> 0 while a tile slides in
         self._slide_dir = 1
         self._toast = ""
@@ -54,7 +54,7 @@ class SWDApp(app.App):
         return [t for t in TILES if self.link.kind in t.kinds]
 
     def tile(self, key):
-        for t in TILES:
+        for t in self.tiles:   # two tiles can share a key, one for each link type
             if t.key == key:
                 return t
 
@@ -141,8 +141,8 @@ class SWDApp(app.App):
         drv = link.driver
         if drv is None:
             self._act = 0   # the next driver counts from 0 again
-        if drv is not None and link.leds is not None:  # activity LED, written outside the bit loop
-            if drv.activity != self._act:
+        if link.leds is not None:  # activity LED, written outside the bit loop
+            if drv is not None and drv.activity != self._act:
                 self._act = drv.activity
                 link.leds.pulse(LED_SWD)
             link.leds.service()

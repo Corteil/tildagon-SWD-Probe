@@ -17,6 +17,7 @@ except ImportError:  # off the badge
     vfs = None
 
 EXTS = (".uf2", ".bin")
+AVR_EXTS = (".hex", ".bin")
 ROWS = 5
 MIN_CARD_BYTES = 256 << 10  # smaller mounts (hexpansion EEPROMs, ~8 KB) aren't storage
 UF2_MAGIC0, UF2_MAGIC1 = 0x0A324655, 0x9E5D5157
@@ -44,9 +45,11 @@ def human(n):
 
 
 def describe(path):
-    """Up to two short lines about a .uf2 or .bin file."""
+    """Up to two short lines about a .uf2, .bin or .hex file."""
     try:
         size = os.stat(path)[6]
+        if path.lower().endswith(".hex"):
+            return ["%s" % human(size), "Intel HEX"]
         if path.lower().endswith(".uf2"):
             with open(path, "rb") as f:
                 for _ in range(3):   # the SDK puts an "absolute" family block first: skip it
@@ -168,12 +171,14 @@ class FilesTile(Tile):
     key = "files"
     title = "Files"
     colour = (1.0, 0.8, 0.2)
-    hint = "pick .uf2 / .bin"
+    hint = "pick a file to flash"
+    kinds = ("swd", "isp")
 
     def __init__(self):
         self.picker = FilePicker()
         self.pick_from = None  # key of the tile to return to once a file is chosen
         self.pending = None    # a file waiting for its second OK
+        self.lines = []        # what the confirm screen says about it
         self.verdict = None    # (ok, text) from checking it against the connected chip, or None
 
     def summary(self, app):
@@ -181,11 +186,19 @@ class FilesTile(Tile):
 
     def enter(self, app):
         self.pending = None
-        self.picker.show_storages()
+        p = self.picker
+        isp = app.link.kind == "isp"
+        p.exts = AVR_EXTS if isp else EXTS
+        p.show_storages()
+        if isp:   # straight to the firmware folder: on the card if it has one, else the app's own
+            from .flash_avr import firmware_folder
+            folder = firmware_folder()
+            if folder:
+                p.open(folder)
 
     def _judge(self, app, path):
         """Does this file suit the connected chip? Worked out once, when the confirm screen opens, not
-        every frame. None when no RP2040 or RP2350 is connected to check it against."""
+        every frame. None when no chip it knows is connected to check it against."""
         flasher = flasher_for(app.link)
         if flasher is None:
             return None
@@ -225,6 +238,10 @@ class FilesTile(Tile):
             self.pending = p.activate()   # a file asks for confirmation; a folder just opens
             if self.pending:
                 self.verdict = self._judge(app, self.pending)
+                self.lines = describe(self.pending)
+                if app.link.kind == "isp":
+                    from .flash_avr import about
+                    self.lines = about(self.pending) or self.lines
         else:
             for ch in "abcdefghijklmnopqrstuvwxyz":
                 key = app.keyboard.get(ch.upper())
@@ -236,7 +253,7 @@ class FilesTile(Tile):
         ui.icon(ctx, "files", 0, -68, 12, self.colour)
         ui.text(ctx, "Use this file?", 0, -42, ui.TEXT, ui.label_font_size)
         ui.text(ctx, self.pending.rsplit("/", 1)[-1], 0, -18, self.colour, tail=7)
-        for k, line in enumerate(describe(self.pending)):
+        for k, line in enumerate(self.lines):
             ui.text(ctx, ui.clip(line, 26), 0, 2 + k * 17, ui.MUTED)
         if self.verdict is None:
             ui.text(ctx, "connect to check it", 0, 40, ui.MUTED)
@@ -256,7 +273,7 @@ class FilesTile(Tile):
         # left-aligned beside the icon, shortened at the front so the folder you are in stays visible
         ui.text(ctx, where, -48, -74, ui.MUTED, align="l", tail=9)
         if not p.entries:
-            ui.text(ctx, p.error or "no .uf2 or .bin here", 0, -10, ui.MUTED)
+            ui.text(ctx, p.error or "no %s or %s here" % p.exts, 0, -10, ui.MUTED)
         for r in range(ROWS):
             i = p.top + r
             if i >= len(p.entries):

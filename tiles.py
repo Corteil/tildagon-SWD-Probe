@@ -7,7 +7,7 @@ from . import ui, uf2
 from .filepicker import FilesTile
 from .leds import RX, TX
 from .tile import ListTile, Tile, flasher_for as _flasher
-from .tiles_avr import AvrMemoryTile, BackupTile
+from .tiles_avr import AvrFlashTile, AvrMemoryTile, BackupTile
 
 STAGES = ("Erase", "Program", "Verify")
 BAUDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
@@ -77,6 +77,7 @@ class ConnectTile(ListTile):
             choice = (link.choice + 1 + d) % (len(TARGETS) + 1) - 1
             if (TARGETS[choice].kind if choice >= 0 else "swd") != was:
                 link.close()   # the pins change jobs, and a held AVR must be let go
+                app.selected = None   # a file for the other kind of chip
             link.choice = choice
 
     def act(self, app, i):
@@ -861,5 +862,5 @@ class SettingsTile(ListTile):
             ui.text(ctx, "Cancel to close", 0, 78, ui.MUTED)
 
 
-TILES = [ConnectTile(), FlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(),
+TILES = [ConnectTile(), FlashTile(), AvrFlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(),
          BackupTile(), AvrMemoryTile(), SettingsTile()]

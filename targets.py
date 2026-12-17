@@ -16,7 +16,7 @@ recognised by its signature bytes, and the SWD fields mean nothing for it.
 
 class Target:
     def __init__(self, name, targetsel, adiv, ap_base, flash, flash_size, ram, dpidr=None, algo=None,
-                 kind="swd", signature=None, eeprom_size=0):
+                 kind="swd", signature=None, eeprom_size=0, page_size=0):
         self.name = name
         self.targetsel = targetsel  # multidrop TARGETSEL, or None for a single-drop target
         self.adiv = adiv            # 5 or 6
@@ -29,6 +29,7 @@ class Target:
         self.kind = kind            # link type: "swd" or "isp"
         self.signature = signature  # AVR signature bytes
         self.eeprom_size = eeprom_size
+        self.page_size = page_size  # flash page of an AVR, bytes
 
 
 # Order matters for auto-detect: RP2040 first. An awake RP2040 answers a plain line reset (no
@@ -42,7 +43,7 @@ TARGETS = [
     Target("Cortex-M", None, 5, 0x00000000, 0x08000000, 0, 0x20000000),  # generic: nothing known about flash
     # Never auto-detected: ISP drives HS_H, which on an SWD lead is the target's UART
     Target("ATtiny85", None, None, None, 0, 8 << 10, 0, kind="isp", signature=b"\x1e\x93\x0b",
-           eeprom_size=512),
+           eeprom_size=512, page_size=64),
 ]
 
 
