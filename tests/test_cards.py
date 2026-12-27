@@ -212,9 +212,9 @@ assert "SWD max" in shown() and "Colours: Normal" in shown() and "Card:" not in 
 press("UP")
 assert "Card: WORK (6_2)" in shown() and "Colours: Normal" in shown(), shown()
 press("CONFIRM")
-assert "Save to which card?" in shown() and "Now: WORK (6_2)" in shown()
+assert "Save to which card?" in shown() and "In use: WORK (6_2)" in shown()
 press("UP")
-assert "Now: WORK (6_2)" in shown()                 # moving doesn't choose
+assert "In use: WORK (6_2)" in shown()                 # moving doesn't choose
 press("CANCEL")
 assert app._ask is None and app._toast != "Not saved" and "Card: WORK (6_2)" in shown()
 press("CONFIRM"), press("UP"), press("CONFIRM")

@@ -246,7 +246,7 @@ class SWDApp(app.App):
     def _draw_ask(self, ctx):
         found, now = cards.choice.look()
         ui.text(ctx, "Save to which card?", 0, -68, ui.TEXT)
-        ui.text(ctx, "Now: " + now.title if now else "None chosen yet", 0, -48, ui.OK if now else ui.MUTED)
+        ui.text(ctx, "In use: " + now.title if now else "None chosen yet", 0, -48, ui.OK if now else ui.MUTED)
         top = max(0, min(self._ask_cur - 1, len(found) - 4))
         for r, card in enumerate(found[top:top + 4]):
             y = -20 + r * 24
