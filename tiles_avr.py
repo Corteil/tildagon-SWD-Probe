@@ -4,6 +4,7 @@ import time
 from events.input import BUTTON_TYPES
 
 from . import ui
+from .cards import sd_cards
 from .tile import Tile
 
 
@@ -213,8 +214,7 @@ class BackupTile(Tile):
             if isinstance(step[1], str):
                 self.result = step
                 self._stop()
-                import os
-                if not step[0].startswith("/sdcard") and "sdcard" in os.listdir("/"):
+                if not step[0].startswith("/sdcard") and sd_cards():
                     app.note("SD card failed, saved on the badge")
             else:
                 self.step = step

@@ -4,6 +4,7 @@ import time
 from events.input import BUTTON_TYPES
 
 from . import ui, uf2
+from .cards import sd_folder
 from .filepicker import FilesTile
 from .leds import RX, TX
 from .tile import ListTile, Tile, flasher_for as _flasher
@@ -20,14 +21,10 @@ def clock_set():
 
 
 def next_log_path(tag=""):
-    """A fresh /sdcard/serial/serial_<tag>NNN.txt, or /serial/... on the badge's flash when no SD card
+    """A fresh serial/serial_<tag>NNN.txt on the SD card, or /serial/... on the badge's flash when no SD card
     is mounted. Creates the folder. Each tag (recordings: none, snapshots: "snap_") counts on its own."""
     import os
-    try:
-        os.listdir("/sdcard")
-        folder = "/sdcard/serial"
-    except OSError:
-        folder = "/serial"
+    folder = sd_folder("/serial") or "/serial"
     try:
         os.mkdir(folder)
     except OSError:

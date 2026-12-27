@@ -6,6 +6,7 @@ import os
 import time
 
 from . import ihex
+from .cards import sd_cards
 from .isp_avr import ISPError
 from .leds import WRITING
 
@@ -25,12 +26,7 @@ def backup_folders():
     """Where backups go, best first: the SD card when one is mounted, then the app's own folder."""
     tail = "/firmware/backups"
     folders = [(__file__.rsplit("/", 1)[0] if "/" in __file__ else "") + tail]
-    try:
-        os.listdir("/sdcard")
-        folders.insert(0, "/sdcard" + tail)
-    except OSError:
-        pass
-    return folders
+    return [card + tail for card in sd_cards()] + folders
 
 
 def fuses_safe(low, high, ext):

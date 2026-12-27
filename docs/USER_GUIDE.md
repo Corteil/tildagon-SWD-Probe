@@ -188,7 +188,7 @@ In the terminal:
 The bottom lines show the baud rate and either `rx <bytes>` or, while recording, `REC <size>` in amber.
 The size reads in B, then KB, then MB.
 
-Files go to `/sdcard/serial/` on the SD card (or `/serial/` on the badge's flash if there is no card):
+Files go to the `serial` folder on the SD card (or `/serial/` on the badge's flash if there is no card):
 
 - snapshots: `serial_snap_001.txt`, `serial_snap_002.txt`, ...
 - recordings: `serial_001.txt`, `serial_002.txt`, ...
