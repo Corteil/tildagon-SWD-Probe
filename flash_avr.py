@@ -6,7 +6,7 @@ import os
 import time
 
 from . import ihex
-from .cards import sd_cards
+from .cards import save_card, sd_cards
 from .isp_avr import ISPError
 from .leds import WRITING
 
@@ -22,11 +22,13 @@ PRESETS = (("8 MHz", 0xE2, 0xDF, 0xFF),                    # the Space Unicorn a
 BROWN_OUT = {7: "off", 6: "1.8 V", 5: "2.7 V", 4: "4.3 V"}
 
 
-def backup_folders():
-    """Where backups go, best first: the SD card when one is mounted, then the app's own folder."""
+def backup_folders(save=False):
+    """Where backups are: on the SD cards, the chosen one first, then the app's own folder. save: only
+    where to put a new one, so never on a card that wasn't chosen."""
     tail = "/firmware/backups"
     folders = [(__file__.rsplit("/", 1)[0] if "/" in __file__ else "") + tail]
-    return [card + tail for card in sd_cards()] + folders
+    found = [save_card()] if save else sd_cards()
+    return [card + tail for card in found if card] + folders
 
 
 def fuses_safe(low, high, ext):

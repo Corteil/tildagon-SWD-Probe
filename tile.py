@@ -181,6 +181,9 @@ class Tile:
     def draw(self, app, ctx):
         pass
 
+    def stop(self):
+        """The app is being replaced: let go of any pins that aren't the link's."""
+
 
 class ListTile(Tile):
     """A tile that is a short list of actions. LEFT/RIGHT adjust the highlighted row."""
@@ -203,23 +206,24 @@ class ListTile(Tile):
         self.cur = 0
 
     def update(self, app, b, delta):
-        from events.input import BUTTON_TYPES
         n = len(self.rows(app))
-        if b.pressed(BUTTON_TYPES["DOWN"]):
+        if b.pressed("DOWN"):
             self.cur = (self.cur + 1) % n
-        elif b.pressed(BUTTON_TYPES["UP"]):
+        elif b.pressed("UP"):
             self.cur = (self.cur - 1) % n
-        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+        elif b.pressed("CONFIRM"):
             self.act(app, self.cur)
-        elif b.pressed(BUTTON_TYPES["RIGHT"]):
+        elif b.pressed("RIGHT"):
             self.adjust(app, self.cur, 1)
-        elif b.pressed(BUTTON_TYPES["LEFT"]):
+        elif b.pressed("LEFT"):
             self.adjust(app, self.cur, -1)
 
     def draw(self, app, ctx):
         ui.icon(ctx, self.key, 0, -70, 16, self.colour)
-        for i, label in enumerate(self.rows(app)):
-            y = self.ROW_Y + i * self.ROW_H
+        rows = self.rows(app)
+        h = self.ROW_H if len(rows) < 6 else 20
+        for i, label in enumerate(rows):
+            y = self.ROW_Y + i * h
             if i == self.cur:
-                ctx.rgb(*ui.DIM).rectangle(-90, y - 11, 180, 22).fill()
+                ctx.rgb(*ui.DIM).rectangle(-90, y - h / 2 + 1, 180, h - 2).fill()
             ui.text(ctx, ui.clip(label, 22), 0, y, ui.TEXT if i == self.cur else ui.MUTED)

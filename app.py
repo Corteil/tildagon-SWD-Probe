@@ -12,10 +12,11 @@ import app
 
 from app_components.dialog import TextDialog
 from app_components.tokens import clear_background
-from events.input import Buttons, BUTTON_TYPES, ButtonDownEvent
+from events.input import ButtonDownEvent
 from system.eventbus import eventbus
 
-from . import ui
+from . import cards, ui
+from .keys import Keys, NoKeys
 from .leds import SWD as LED_SWD
 from .tile import Link
 from .tiles import TILES
@@ -32,7 +33,7 @@ TOAST_MS = 2500
 class SWDApp(app.App):
     def __init__(self):
         super().__init__()
-        self.buttons = Buttons(self)
+        self.buttons = Keys(self)
         self.keyboard = KEYBOARD_BUTTONS
         self.link = Link()
         self.index = 0
@@ -45,6 +46,9 @@ class SWDApp(app.App):
         self._tdlg = None
         self._tdlg_done = None
         self._act = 0
+        self._ask = None   # while asking which card to save to: what to do once that is known
+        self._ask_cur = 0
+        self._ask_again = False
 
     # --- shared services for the tiles ---
 
@@ -83,6 +87,44 @@ class SWDApp(app.App):
         back, files.pick_from = files.pick_from, None
         if back:
             self._open(self.tile(back))
+
+    def ask_card(self, then, again=False):
+        """True if it has to ask which SD card to save to first; then() is called after that. With one
+        card, or one chosen already, there is nothing to ask. again: ask anyway, to change it."""
+        if cards.choice is None:
+            return False
+        found, card = cards.choice.look(True)
+        if len(found) < 2 or card and not again:
+            return False
+        self._ask_again = again
+        self._ask, self._ask_cur = then, found.index(card) if card else 0
+        self.buttons.clear()
+        return True
+
+    def _asking(self, b):
+        found, _card = cards.choice.look()
+        if b.pressed("CANCEL"):
+            self._ask = None
+            if not self._ask_again:
+                self.note("Not saved")
+            return
+        if len(found) > 1:
+            if b.pressed("DOWN"):
+                self._ask_cur += 1
+            elif b.pressed("UP"):
+                self._ask_cur -= 1
+            self._ask_cur %= len(found)
+            if not b.pressed("CONFIRM"):
+                return
+            cards.choice.use(found[self._ask_cur])
+        then, self._ask = self._ask, None      # chosen, or all but one were taken out
+        then()
+
+    def dev_stop(self):
+        """Dev Update is about to start a newer version: give the pins back."""
+        for t in TILES:
+            t.stop()
+        self.link.close()
 
     def ask_text(self, prompt, initial, on_done):
         """Firmware text entry: badge buttons pick letters, a USB keyboard types
@@ -150,18 +192,24 @@ class SWDApp(app.App):
         if self._tdlg is not None:  # the dialog owns the buttons
             return
         b = self.buttons
+        b.next(delta)
+        if self._ask is not None:
+            self._asking(b)
+            if self.active is not None:     # what the serial port receives is still read
+                self.active.update(self, NoKeys(), delta)
+            return
         if self.active is None:
-            if b.pressed(BUTTON_TYPES["RIGHT"]):
+            if b.pressed("RIGHT"):
                 self._go(1)
-            elif b.pressed(BUTTON_TYPES["LEFT"]):
+            elif b.pressed("LEFT"):
                 self._go(-1)
-            elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+            elif b.pressed("CONFIRM"):
                 self._open(self.tiles[self.index])
-            elif b.pressed(BUTTON_TYPES["CANCEL"]):
+            elif b.pressed("CANCEL"):
                 b.clear()
                 self.minimise()
             return
-        if b.pressed(BUTTON_TYPES["CANCEL"]):
+        if b.pressed("CANCEL"):
             b.clear()
             tile = self.active
             if not tile.back(self) and self.active is tile:
@@ -176,7 +224,9 @@ class SWDApp(app.App):
         clear_background(ctx)
         if not getattr(self.active, "hide_header", False):
             ui.header(ctx, self.link)
-        if self.active is None:
+        if self._ask is not None:
+            self._draw_ask(ctx)
+        elif self.active is None:
             self._draw_carousel(ctx)
         else:
             self.active.draw(self, ctx)
@@ -184,6 +234,20 @@ class SWDApp(app.App):
             ui.toast(ctx, self._toast)
         ctx.restore()
         self.draw_overlays(ctx)
+
+    def _draw_ask(self, ctx):
+        found, now = cards.choice.look()
+        ui.text(ctx, "Save to which card?", 0, -68, ui.TEXT)
+        ui.text(ctx, "Now: " + now.title if now else "None chosen yet", 0, -48, ui.OK if now else ui.MUTED)
+        top = max(0, min(self._ask_cur - 1, len(found) - 4))
+        for r, card in enumerate(found[top:top + 4]):
+            y = -20 + r * 24
+            if top + r == self._ask_cur:
+                ctx.rgb(*ui.DIM).rectangle(-94, y - 11, 188, 22).fill()
+            if card is now:      # the one in use, wherever the highlight is
+                ctx.rgb(*ui.OK).arc(-82, y, 5, 0, ui.TAU, 0).fill()
+            ui.text(ctx, card.title, 0, y, ui.TEXT if top + r == self._ask_cur else ui.MUTED)
+        ui.text(ctx, "OK to choose", 0, 74, ui.MUTED)
 
     def _draw_carousel(self, ctx):
         t = self.tiles[self.index]

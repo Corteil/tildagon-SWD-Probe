@@ -95,6 +95,8 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `tiles.py` | The Connect, Flash, Memory, Core, Serial and Settings tiles |
 | `filepicker.py` | The Files tile and the file browser |
 | `pincheck.py` | The Pin check |
+| `cards.py`, `keys.py` | Which SD card to save to, and the buttons |
+| `inputs.py`, `sdcards.py`, `label.py` | Shared by several apps: copies from tildagon-app-kit, not to be changed here |
 | `swd_rp2350.py` | SWD driver: bit-bang through the ESP32-S3 GPIO registers, debug port and memory access, core control |
 | `flash_rp2350.py` | RP2350 flashing, and the parts shared with the RP2040 (size detection, stages, verify) |
 | `flash_rp2040.py` | RP2040 flashing |
@@ -107,7 +109,7 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `leds.py` | The three activity LEDs |
 | `tools/` | `swd_orientation.py` (find mis-wired SWD pins), `capture_swd.sh` and `swd_bits.py` (decode a logic-analyser capture) |
 | `test_firmware/` | A small Pico SDK program (blinks the LED, prints ticks, echoes UART input) used to test the app |
-| `tests/` | `test_isp.py`: the ISP link and its screens on a PC, against a simulated ATtiny85 |
+| `tests/` | `test_isp.py`: the ISP link and its screens on a PC, against a simulated ATtiny85. `test_cards.py`: the choice of SD card, and the buttons |
 | `plans/AVR_ISP.md` | In progress: an AVR ISP mode (ATtiny85 first, for the Space Unicorn hexpansion) on the same proto board |
 
 ## How it works

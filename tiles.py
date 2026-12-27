@@ -1,10 +1,10 @@
 """The tiles other than Files. Connect and Settings serve both link types; the others are for SWD."""
 import time
 
-from events.input import BUTTON_TYPES
 
 from . import ui, uf2
-from .cards import sd_folder
+from . import cards
+from .cards import place, sd_folder
 from .filepicker import FilesTile
 from .leds import RX, TX
 from .tile import ListTile, Tile, flasher_for as _flasher
@@ -233,14 +233,14 @@ class FlashTile(Tile):
                     self.stage += 1
             return
         if self.stage >= len(STAGES):   # the "Done" screen: OK dismisses it, nothing starts behind it
-            if b.pressed(BUTTON_TYPES["CONFIRM"]):
+            if b.pressed("CONFIRM"):
                 self.stage, self.erasing = -1, False
             return
-        if b.pressed(BUTTON_TYPES["DOWN"]):
+        if b.pressed("DOWN"):
             self.cur, self.armed = (self.cur + 1) % 3, False
-        elif b.pressed(BUTTON_TYPES["UP"]):
+        elif b.pressed("UP"):
             self.cur, self.armed = (self.cur - 1) % 3, False
-        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+        elif b.pressed("CONFIRM"):
             if self.cur == 2:
                 if self.armed:
                     self.armed = False
@@ -304,11 +304,11 @@ class MemoryTile(Tile):
         return "%08X" % self.addr
 
     def update(self, app, b, delta):
-        if b.pressed(BUTTON_TYPES["CONFIRM"]):
+        if b.pressed("CONFIRM"):
             app.ask_text("Address (hex)", "%08x" % self.addr, self._set_addr)
             return
         for name, step in (("DOWN", 0x10), ("UP", -0x10), ("RIGHT", 0x100), ("LEFT", -0x100)):
-            if b.pressed(BUTTON_TYPES[name]):
+            if b.pressed(name):
                 self.addr = (self.addr + step) & 0xFFFFFFF0
                 self._load(app)
                 return
@@ -528,6 +528,8 @@ class SerialTile(ListTile):
 
     def _start_log(self, app):
         """Open a new numbered file; from now on everything received is appended to it."""
+        if app.ask_card(lambda: self._start_log(app) if self.term else None):
+            return
         try:
             path = next_log_path()
             self.logfile = open(path, "wb")
@@ -558,6 +560,9 @@ class SerialTile(ListTile):
             self._stop_log()
             self.logging = False
             app.note("Log stopped: " + (str(e)[:20] or type(e).__name__))
+
+    def stop(self):
+        self._close()
 
     def back(self, app):
         if self.term:
@@ -605,13 +610,13 @@ class SerialTile(ListTile):
                 app.link.leds.pulse(RX)
         except Exception as e:   # whatever goes wrong with the data must not take the buttons down too
             app.note("Serial: " + (str(e)[:30] or type(e).__name__))
-        if b.pressed(BUTTON_TYPES["CONFIRM"]):
+        if b.pressed("CONFIRM"):
             app.ask_text("Send (+ newline)", "", lambda t: self._send(app, t))
-        elif b.pressed(BUTTON_TYPES["UP"]):
+        elif b.pressed("UP"):
             self.scroll = min(self.scroll + 1, max(0, len(self.lines) - self.LINES))
-        elif b.pressed(BUTTON_TYPES["DOWN"]):
+        elif b.pressed("DOWN"):
             self.scroll = max(0, self.scroll - 1)
-        elif b.pressed(BUTTON_TYPES["LEFT"]):
+        elif b.pressed("LEFT"):
             self.lines, self.scroll = [""], 0
             self.raw, self._bol = bytearray(), True
         self._right(app, b, delta)
@@ -619,8 +624,8 @@ class SerialTile(ListTile):
     def _right(self, app, b, delta):
         """RIGHT: held for LONG_MS starts or stops recording; released sooner it saves a snapshot.
         The snapshot is decided on release, so a long press does not also save one."""
-        if b.get(BUTTON_TYPES["RIGHT"]):
-            self._rhold += delta
+        if b.pressed("RIGHT") or b.held("RIGHT"):
+            self._rhold += max(1, delta)
             if self._rhold >= self.LONG_MS and not self._rfired:
                 self._rfired = True
                 if self.logfile is not None:
@@ -639,12 +644,14 @@ class SerialTile(ListTile):
         if not self.raw:
             app.note("Nothing received to save")
             return
+        if app.ask_card(lambda: self._save(app)):
+            return
 
         def write():
             path = next_log_path("snap_")
             with open(path, "wb") as f:
                 f.write(self.raw)
-            app.note("Saved %d bytes to %s" % (len(self.raw), path))
+            app.note("Saved %d bytes to %s" % (len(self.raw), place(path)))
         app.attempt(write)
 
     def _send(self, app, text):
@@ -737,7 +744,11 @@ class SettingsTile(ListTile):
         return speeds, [us for us, _name in speeds].index(now)
 
     def rows(self, app):
-        return [self._row(app, r) for r in self.IDS[app.link.kind]]
+        return [self._row(app, r) for r in self._ids(app)]
+
+    def _ids(self, app):
+        many = cards.choice is not None and len(cards.choice.look()[0]) > 1
+        return self.IDS[app.link.kind] + (("card",) if many else ())
 
     def _row(self, app, r):
         link = app.link
@@ -753,11 +764,14 @@ class SettingsTile(ListTile):
             return "OK to confirm rescue" if self.armed == r else "Rescue DP"
         if r == "power":
             return "OK to cycle power" if self.armed == r else "Slot power"
+        if r == "card":
+            card = cards.choice.look()[1]
+            return "Card: " + (card.title if card else "choose")
         return "Pin check"
 
     def adjust(self, app, i, d):
         link = app.link
-        r = self.IDS[link.kind][i]
+        r = self._ids(app)[i]
         if r == "speed":
             speeds, k = self._speed(app)
             us = speeds[(k + d) % len(speeds)][0]
@@ -832,7 +846,7 @@ class SettingsTile(ListTile):
             app.note("Slot %d power cycled" % port)
 
     def act(self, app, i):
-        r = self.IDS[app.link.kind][i]
+        r = self._ids(app)[i]
         if r in ("rescue", "power"):
             if self.armed == r:
                 self.armed = None
@@ -844,7 +858,9 @@ class SettingsTile(ListTile):
                 self.armed = r
             return
         self.armed = None
-        if r == "check":
+        if r == "card":
+            app.ask_card(lambda: None, True)
+        elif r == "check":
             self._start_check(app)
 
     def draw(self, app, ctx):

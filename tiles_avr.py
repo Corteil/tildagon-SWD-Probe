@@ -1,10 +1,9 @@
 """The tiles only an AVR (ISP link) has: Back up, Fuses, and its own Flash and Memory."""
 import time
 
-from events.input import BUTTON_TYPES
 
 from . import ui
-from .cards import sd_cards
+from .cards import place, save_card
 from .tile import Tile
 
 
@@ -77,8 +76,10 @@ class AvrFlashTile(Tile):
             return
         from .flash_avr import backup_folders
         if app.attempt(lambda: avr.check(app.selected)):
+            if app.ask_card(lambda: self._start(app)):    # it saves a backup first
+                return
             self.stage, self.frac, self.result = 0, 0.0, None
-            self.gen = avr.run(app.selected, backup_folders(), _stamp())
+            self.gen = avr.run(app.selected, backup_folders(True), _stamp())
 
     def _step(self, app):
         from .flash_avr import AVR, DONE, ERASE
@@ -108,11 +109,11 @@ class AvrFlashTile(Tile):
         if self.gen is not None:
             self._step(app)
         elif self.result:
-            if b.pressed(BUTTON_TYPES["CONFIRM"]):
+            if b.pressed("CONFIRM"):
                 self.result = None
-        elif b.pressed(BUTTON_TYPES["DOWN"]) or b.pressed(BUTTON_TYPES["UP"]):
+        elif b.pressed("DOWN") or b.pressed("UP"):
             self.cur = 1 - self.cur
-        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+        elif b.pressed("CONFIRM"):
             if self.cur == 0:
                 app.open_picker(self.key)
             else:
@@ -183,6 +184,14 @@ class BackupTile(Tile):
                 pass
         app.note("No backups found")
 
+    def _start(self, app):
+        avr = _avr(app)
+        if avr is None or app.ask_card(lambda: self._start(app)):
+            return
+        from .flash_avr import backup_folders
+        self.result, self.step = None, ("Read", 0.0)
+        self.gen = avr.backup(backup_folders(True), _stamp())
+
     def _stop(self):
         if self.gen is not None:
             self.gen.close()   # nothing is saved until every read is checked
@@ -197,24 +206,20 @@ class BackupTile(Tile):
 
     def update(self, app, b, delta):
         if self.gen is None:
-            if self.result is None and (b.pressed(BUTTON_TYPES["DOWN"]) or b.pressed(BUTTON_TYPES["UP"])):
+            if self.result is None and (b.pressed("DOWN") or b.pressed("UP")):
                 self.cur = 1 - self.cur
-            elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+            elif b.pressed("CONFIRM"):
                 if self.cur == 1:
                     self._restore(app)
                     return
-                avr = _avr(app)
-                if avr:
-                    from .flash_avr import backup_folders
-                    self.result, self.step = None, ("Read", 0.0)
-                    self.gen = avr.backup(backup_folders(), _stamp())
+                self._start(app)
             return
         try:
             step = next(self.gen)
             if isinstance(step[1], str):
                 self.result = step
                 self._stop()
-                if not step[0].startswith("/sdcard") and sd_cards():
+                if not step[0].startswith("/sdcard") and save_card():
                     app.note("SD card failed, saved on the badge")
             else:
                 self.step = step
@@ -242,7 +247,7 @@ class BackupTile(Tile):
             ui.text(ctx, "Backed up", 0, -36, ui.OK, ui.label_font_size)
             ui.text(ctx, name or "unknown firmware", 0, -10)
             ui.text(ctx, stem, 0, 14, ui.TEXT, ui.tiny_font_size, tail=6)
-            ui.text(ctx, "in " + folder, 0, 34, ui.MUTED, ui.tiny_font_size)
+            ui.text(ctx, "in " + place(folder), 0, 34, ui.MUTED, ui.tiny_font_size)
             ui.text(ctx, "OK to do it again", 0, 66, ui.MUTED)
             return
         for i, label in enumerate(("Back up now", "Restore")):
@@ -315,7 +320,7 @@ class AvrMemoryTile(Tile):
         self._load(app)
 
     def update(self, app, b, delta):
-        if b.pressed(BUTTON_TYPES["CONFIRM"]):
+        if b.pressed("CONFIRM"):
             t = app.link.target
             if t:
                 e = self.pos - t.flash_size
@@ -323,7 +328,7 @@ class AvrMemoryTile(Tile):
             return
         screen = self.ROWS * self.WIDTH
         for name, step in (("DOWN", self.WIDTH), ("UP", -self.WIDTH), ("RIGHT", screen), ("LEFT", -screen)):
-            if b.pressed(BUTTON_TYPES[name]):
+            if b.pressed(name):
                 self.pos += step
                 self._load(app)
                 return
@@ -363,10 +368,10 @@ class FusesTile(Tile):
     def update(self, app, b, delta):
         from .flash_avr import PRESETS
         for name, d in (("DOWN", 1), ("RIGHT", 1), ("UP", -1), ("LEFT", -1)):
-            if b.pressed(BUTTON_TYPES[name]):
+            if b.pressed(name):
                 self.cur, self.armed = (self.cur + d) % (len(PRESETS) + 1), 0
                 return
-        if b.pressed(BUTTON_TYPES["CONFIRM"]) and self.cur:
+        if b.pressed("CONFIRM") and self.cur:
             avr = _avr(app)
             if avr is None:
                 return

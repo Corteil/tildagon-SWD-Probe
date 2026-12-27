@@ -227,7 +227,13 @@ class Buttons:
             return True
         return False
 
-    get = pressed
+    held = pressed
+
+    def next(self, delta):
+        pass
+
+    def typed(self):
+        return None
 
     def clear(self):
         self.q = []
@@ -261,10 +267,10 @@ def stubs():
     mod("app_components.dialog", TextDialog=object)
     mod("app_components.tokens", clear_background=lambda c: None, small_font_size=13.5, label_font_size=19.0)
     mod("events")
-    mod("events.input", Buttons=Buttons, ButtonDownEvent=object,
+    mod("events.input", ButtonDownEvent=object, ButtonUpEvent=object,
         BUTTON_TYPES={k: k for k in ("UP", "DOWN", "LEFT", "RIGHT", "CONFIRM", "CANCEL")})
     mod("system")
-    mod("system.eventbus", eventbus=None)
+    mod("system.eventbus", eventbus=types.SimpleNamespace(on=lambda *a: None))
     mod("system.hexpansion")
     mod("system.hexpansion.config", _pin_mapping={2: {"hs": HS}},
         HexpansionConfig=lambda port: types.SimpleNamespace(pin=PINS, ls_pin=LS))
@@ -323,6 +329,7 @@ check(list(pincheck.run(2, "isp"))[-1][0][1] is False, "pin check, no chip")
 
 # --- the app ---
 app = SWDApp()
+app.buttons = Buttons()
 
 
 def press(*keys):
@@ -431,7 +438,7 @@ check(ihex.read(hexfile(":020000040000FA\n:0100000055AA\n" + END), 64)[0][0] == 
 # --- back up and memory tiles ---
 import random                                   # noqa: E402
 folder = tmp.name + "/card/firmware/backups"
-flash_avr.backup_folders = lambda: [folder]
+flash_avr.backup_folders = lambda save=False: [folder]
 t85 = [t for t in TARGETS if t.name == "ATtiny85"][0]
 rnd = random.Random(1)
 gpio.chip = chip = Tiny(*HS)
@@ -481,7 +488,7 @@ check(len(os.listdir(folder)) == 6 and app.active.gen is None, "a cancelled back
 other = tmp.name + "/badge/backups"
 real_mkdir, real_write = os.mkdir, ihex.write
 os.mkdir = lambda p: None if "/dead" in p else real_mkdir(p)
-flash_avr.backup_folders = lambda: [tmp.name + "/dead/backups", other]
+flash_avr.backup_folders = lambda save=False: [tmp.name + "/dead/backups", other]
 run_backup()
 check("Backed up" in shown() and len(os.listdir(other)) == 3, "saved in the second folder")
 os.mkdir = real_mkdir
@@ -494,10 +501,10 @@ def short_write(path, image):
 
 
 ihex.write = short_write
-flash_avr.backup_folders = lambda: [folder, other]
+flash_avr.backup_folders = lambda save=False: [folder, other]
 run_backup()
 check(len(os.listdir(folder)) == 6 and len(os.listdir(other)) == 6, "a file cut short is removed, next folder used")
-flash_avr.backup_folders = lambda: [folder]
+flash_avr.backup_folders = lambda save=False: [folder]
 run_backup()
 check("Can't save" in app._toast and app.link.state == "held" and len(os.listdir(folder)) == 6, app._toast)
 ihex.write = real_write
@@ -633,7 +640,7 @@ app.link.connect()
 was = chip.writes
 bad_folder = tmp.name + "/dead2/backups"
 os.mkdir = lambda p: None
-flash_avr.backup_folders = lambda: [bad_folder]
+flash_avr.backup_folders = lambda save=False: [bad_folder]
 press("CONFIRM")
 flash()
 check(app.active.result[0] is False and chip.writes == was, "no backup, no erase")
@@ -652,10 +659,10 @@ for name, data, why in (("ee.bin", b"\xc5\x07" + bytes(60), "Not AVR"), ("big.bi
 app.selected = None
 press("CANCEL", "RIGHT", "RIGHT", "CONFIRM", "DOWN")
 check(app.active.key == "backup" and "Restore" in shown(), shown())
-flash_avr.backup_folders = lambda: [tmp.name + "/nowhere"]
+flash_avr.backup_folders = lambda save=False: [tmp.name + "/nowhere"]
 press("CONFIRM")
 check("No backups" in app._toast, app._toast)
-flash_avr.backup_folders = lambda: [tmp.name + "/nowhere", folder]
+flash_avr.backup_folders = lambda save=False: [tmp.name + "/nowhere", folder]
 press("CONFIRM")
 check(app.active.key == "files" and app.active.picker.path == folder, shown())
 rows = app.active.picker.entries

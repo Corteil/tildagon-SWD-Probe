@@ -9,6 +9,7 @@ import os
 import struct
 
 from . import ui, uf2
+from .cards import place
 from .tile import Tile, flasher_for
 
 try:
@@ -140,7 +141,7 @@ class FilePicker:
     def show_storages(self):
         self.path = None
         self.roots = ["/"] + self._cards()
-        self.entries = [("flash" if p == "/" else p[1:], p, True, 0) for p in self.roots]
+        self.entries = [("flash" if p == "/" else place(p).lstrip("/"), p, True, 0) for p in self.roots]
         self.cur = self.top = 0
         self.error = ""
 
@@ -275,21 +276,20 @@ class FilesTile(Tile):
         return False
 
     def update(self, app, b, delta):
-        from events.input import BUTTON_TYPES
         p = self.picker
         if self.pending:   # the confirm screen: only OK (or CANCEL, see back) does anything
-            if b.pressed(BUTTON_TYPES["CONFIRM"]):
+            if b.pressed("CONFIRM"):
                 app.selected, self.pending, self.verdict = self.pending, None, None
                 if self.pick_from:
                     app.close_picker()
                 else:
                     app.note("File ready to flash")
             return
-        if b.pressed(BUTTON_TYPES["DOWN"]):
+        if b.pressed("DOWN"):
             p.move(1)
-        elif b.pressed(BUTTON_TYPES["UP"]):
+        elif b.pressed("UP"):
             p.move(-1)
-        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+        elif b.pressed("CONFIRM"):
             self.pending = p.activate()   # a file asks for confirmation; a folder just opens
             if self.pending:
                 self.verdict = self._judge(app, self.pending)
@@ -298,11 +298,9 @@ class FilesTile(Tile):
                     from .flash_avr import about
                     self.lines = about(self.pending) or self.lines
         else:
-            for ch in "abcdefghijklmnopqrstuvwxyz":
-                key = app.keyboard.get(ch.upper())
-                if key is not None and b.pressed(key):
-                    p.jump(ch)
-                    break
+            ch = b.typed()
+            if ch:
+                p.jump(ch)
 
     def _draw_confirm(self, ctx):
         ui.icon(ctx, "files", 0, -68, 12, self.colour)
@@ -328,7 +326,7 @@ class FilesTile(Tile):
             return
         p = self.picker
         ui.icon(ctx, "files", -62, -74, 10, self.colour)
-        where = "storage" if p.path is None else p.path
+        where = "storage" if p.path is None else place(p.path)
         # left-aligned beside the icon, shortened at the front so the folder you are in stays visible
         ui.text(ctx, where, -48, -74, ui.MUTED, align="l", tail=9)
         if not p.entries:

@@ -188,7 +188,9 @@ In the terminal:
 The bottom lines show the baud rate and either `rx <bytes>` or, while recording, `REC <size>` in amber.
 The size reads in B, then KB, then MB.
 
-Files go to the `serial` folder on the SD card (or `/serial/` on the badge's flash if there is no card):
+Files go to the `serial` folder on the SD card (or `/serial/` on the badge's flash if there is no card).
+With more than one card in, the app asks which to save to the first time, and remembers it; what arrives
+meanwhile is kept. To change it, use **Card** in Settings, which is there when more than one card is in.
 
 - snapshots: `serial_snap_001.txt`, `serial_snap_002.txt`, ...
 - recordings: `serial_001.txt`, `serial_002.txt`, ...
@@ -227,6 +229,9 @@ It does not erase the flash.
   `target TX on HS_H, swap in Serial`), or `UART: silent` if the target is not sending anything. Silence is
   normal for firmware that does not print.
 - **LEDs**: lights green, blue, white in turn.
+
+**Card.** Only shown with more than one SD card in: the card that recordings, snapshots and backups are
+saved to. If that card is taken out and there are still several, the app asks again.
 
 **Slot power.** The proto hexpansion's power LED goes out and comes back. It is useful for a target that is
 powered from the badge slot and has hung. It does nothing to a board powered over its own USB cable. The
