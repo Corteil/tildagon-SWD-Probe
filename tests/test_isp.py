@@ -385,17 +385,17 @@ check(app.link.isp_lead == 1, "lead")
 gpio.chip = Tiny(HS[1], HS[0], HS[2], HS[3])
 app.link.connect()
 check(app.link.state == "held", "connects through a crossed lead")
-press("DOWN", "CONFIRM")                   # Pin check lets the link go first
+press("DOWN", "DOWN", "CONFIRM")           # Pin check lets the link go first
 for _ in range(6):
     app.update(50)
 check("F/G crossed" in shown() and released() and app.link.isp is None, shown())
 press("CANCEL", "DOWN", "CONFIRM")
-check("OK to cycle power" in shown(), shown())
+check("C: power cycle" in shown(), shown())
 app.link.choice = -1
 app.active.enter(app)
 check("SWD max" in shown() and "Rescue DP" in shown(), shown())
 press("DOWN", "DOWN", "CONFIRM")
-check("OK to confirm rescue" in shown(), shown())
+check("C: rescue it" in shown(), shown())
 check([t.name for t in TARGETS if t.kind == "isp"] == ["ATtiny85"], "targets")
 
 # --- hex files, against objcopy ---
@@ -709,7 +709,7 @@ check(app.active.key == "fuses" and "brown-out off" in shown() and "clock 8 MHz"
 press("CONFIRM", "DOWN", "CONFIRM")
 check("Already" in app._toast and chip.writes == was, app._toast)
 press("DOWN", "CONFIRM")
-check("brown-out 2.7 V" in shown() and "OK to change" in shown(), shown())
+check("brown-out 2.7 V" in shown() and "change the fuses" in shown(), shown())
 press("CONFIRM")
 check("Sure?" in shown() and chip.writes == was, shown())
 press("CANCEL", "CONFIRM", "CONFIRM")

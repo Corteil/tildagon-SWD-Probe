@@ -8,6 +8,8 @@ to the next file starting with it in the file explorer.
 
 License: MIT
 """
+import time
+
 import app
 
 from app_components.dialog import TextDialog
@@ -15,7 +17,7 @@ from app_components.tokens import clear_background
 from events.input import ButtonDownEvent
 from system.eventbus import eventbus
 
-from . import cards, ui
+from . import cards, look, ui
 from .keys import Keys, NoKeys
 from .leds import SWD as LED_SWD
 from .tile import Link
@@ -34,6 +36,8 @@ class SWDApp(app.App):
     def __init__(self):
         super().__init__()
         self.buttons = Keys(self)
+        ui.inputs = self.buttons.inputs
+        self._seen = None      # when update() last ran
         self.keyboard = KEYBOARD_BUTTONS
         self.link = Link()
         self.index = 0
@@ -176,6 +180,10 @@ class SWDApp(app.App):
         self._slide, self._slide_dir = 1.0, d
 
     def update(self, delta):
+        now = time.ticks_ms()
+        if self._seen is None or time.ticks_diff(now, self._seen) > 1000:
+            look.load()        # just come to the front: another app may have changed the colours
+        self._seen = now
         if self._toast_ms > 0:
             self._toast_ms -= delta
         if self._slide > 0:
@@ -243,22 +251,22 @@ class SWDApp(app.App):
         for r, card in enumerate(found[top:top + 4]):
             y = -20 + r * 24
             if top + r == self._ask_cur:
-                ctx.rgb(*ui.DIM).rectangle(-94, y - 11, 188, 22).fill()
+                ui.picked(ctx, -94, y - 11, 188, 22)
             if card is now:      # the one in use, wherever the highlight is
-                ctx.rgb(*ui.OK).arc(-82, y, 5, 0, ui.TAU, 0).fill()
-            ui.text(ctx, card.title, 0, y, ui.TEXT if top + r == self._ask_cur else ui.MUTED)
-        ui.text(ctx, "OK to choose", 0, 74, ui.MUTED)
+                ctx.rgb(*ui.colour(ui.OK)).arc(-82, y, 5, 0, ui.TAU, 0).fill()
+            ui.text(ctx, card.title, 0, y, ui.PICKED if top + r == self._ask_cur else ui.MUTED)
+        ui.text(ctx, ui.press(C="choose", F="back"), 0, 74, ui.MUTED)
 
     def _draw_carousel(self, ctx):
         t = self.tiles[self.index]
         ctx.save()
         ctx.translate(self._slide * self._slide_dir * 150, 0)
-        ui.icon(ctx, t.key, 0, -22, 44, t.colour)
+        ui.icon(ctx, t.key, 0, -30, 40, t.colour)
         ui.text(ctx, t.title, 0, 40, ui.TEXT, ui.label_font_size * 1.15)
         ui.text(ctx, t.summary(self), 0, 66, ui.MUTED)
         ctx.restore()
-        ui.chevron(ctx, -100, -10, 1)
-        ui.chevron(ctx, 100, -10, -1)
+        ui.chevron(ctx, -100, -10, -1)
+        ui.chevron(ctx, 100, -10, 1)
         ui.dots(ctx, len(self.tiles), self.index, 90, t.colour)
 
 

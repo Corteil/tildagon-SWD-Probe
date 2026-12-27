@@ -2,7 +2,7 @@
 import time
 
 
-from . import ui, uf2
+from . import look, ui, uf2
 from . import cards
 from .cards import place, sd_folder
 from .filepicker import FilesTile
@@ -264,7 +264,7 @@ class FlashTile(Tile):
         running = 0 <= self.stage < len(STAGES)
         if self.stage >= 0:
             ui.ring(ctx, self._progress(), ui.OK if self.stage >= len(STAGES) else self.colour)
-        ui.icon(ctx, "flash", 0, -62, 16, self.colour)
+        ui.icon(ctx, "flash", 0, -65, 14, self.colour)
         if self.erasing and self.stage >= 0:   # erasing has nothing to do with the chosen file
             ui.text(ctx, "Erase all", 0, -30, ui.TEXT)
         else:
@@ -274,19 +274,19 @@ class FlashTile(Tile):
             stage = "Check" if self.erasing and self.stage == 2 else STAGES[self.stage]
             ui.text(ctx, "%s  %d%%" % (stage, int(self.frac * 100)), 0, 0, self.colour, ui.label_font_size)
             ui.bar(ctx, -70, 18, 140, 8, self.frac, self.colour)
-            ui.text(ctx, "test run, nothing written" if self.simulated else "Cancel to stop", 0, 44, ui.MUTED)
+            ui.text(ctx, "test run, nothing written" if self.simulated else ui.press(F="stop"), 0, 44, ui.MUTED)
         elif self.stage >= len(STAGES):
             ui.text(ctx, "Done", 0, 0, ui.OK, ui.label_font_size)
             ui.text(ctx, "test run, nothing written" if self.simulated else
-                    ("Erased, target restarted" if self.erasing else "Verified, target restarted"), 0, 28, ui.MUTED)
+                    ("Erased, restarted" if self.erasing else "Verified, restarted"), 0, 28, ui.MUTED)
         else:
             linked = bool(app.link.target and app.link.target.name in ("RP2350", "RP2040"))
-            erase = "OK to confirm erase" if self.armed else "Erase all"
+            erase = ui.press(C="erase it") if self.armed else "Erase all"
             for i, label in enumerate(("Choose file", "Start" if linked else "Test run", erase)):
                 y = -6 + i * 24
                 if i == self.cur:
-                    ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
-                ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+                    ui.picked(ctx, -70, y - 11, 140, 22)
+                ui.text(ctx, label, 0, y, ui.PICKED if i == self.cur else ui.MUTED)
 
 
 class MemoryTile(Tile):
@@ -358,7 +358,7 @@ class MemoryTile(Tile):
         self._load(app)
 
     def draw(self, app, ctx):
-        ui.icon(ctx, "memory", 0, -70, 12, self.colour)
+        ui.icon(ctx, "memory", 0, -66, 10, self.colour)
         for r in range(5):
             a = self.addr + r * 8
             w = self.rows[r] if self.rows else None
@@ -367,7 +367,7 @@ class MemoryTile(Tile):
             else:   # dashes: no link yet; question marks: this row could not be read
                 cells = ("--------",) * 2 if self.rows is None else ("????????",) * 2
             ui.text(ctx, "%08X  %s  %s" % ((a & 0xFFFFFFFF,) + cells), 0, -38 + r * 20, ui.TEXT if r == 0 else ui.MUTED, ui.tiny_font_size * 0.85)
-        ui.text(ctx, "OK to enter address", 0, 70, ui.MUTED)
+        ui.text(ctx, ui.press(C="address"), 0, 70, ui.MUTED)
 
 
 class CoreTile(ListTile):
@@ -674,18 +674,20 @@ class SerialTile(ListTile):
             ui.text(ctx, status, 0, 74, ui.WARN, ui.tiny_font_size * 0.85)
         else:
             ui.text(ctx, "%d baud  rx %d" % (BAUDS[self.baud], self.rx_bytes), 0, 74, self.colour, ui.tiny_font_size * 0.85)
-        ui.text(ctx, "OK send <clear >save", 0, 88, ui.MUTED, ui.tiny_font_size * 0.85)
-        ui.text(ctx, "hold > rec", 0, 101, ui.MUTED, ui.tiny_font_size * 0.85)
+        keyboard = ui.inputs is not None and ui.inputs.keyboard      # its key names are longer
+        ui.text(ctx, ui.press(C="send") if keyboard else ui.press(C="send", E="clear"), 0, 88, ui.MUTED,
+                ui.tiny_font_size * 0.85)
+        ui.text(ctx, ui.press(B="save/rec"), 0, 101, ui.MUTED, ui.tiny_font_size * 0.85)
 
 
 class SettingsTile(ListTile):
     key = "settings"
     title = "Settings"
     colour = (0.8, 0.8, 0.85)
-    hint = "speed, port, rescue, power"
+    hint = "port, colours, rescue"
     kinds = ("swd", "isp")
-    IDS = {"swd": ("speed", "slot", "rescue", "check", "power"),   # the rows for each link type
-           "isp": ("speed", "slot", "lead", "check", "power")}
+    IDS = {"swd": ("speed", "slot", "rescue", "colours", "check", "power"),   # the rows for each link type
+           "isp": ("speed", "slot", "lead", "colours", "check", "power")}
 
     def __init__(self):
         super().__init__()
@@ -761,9 +763,11 @@ class SettingsTile(ListTile):
             from .isp_avr import LEADS
             return "< Lead %s >" % LEADS[link.isp_lead][1]
         if r == "rescue":
-            return "OK to confirm rescue" if self.armed == r else "Rescue DP"
+            return ui.press(C="rescue it") if self.armed == r else "Rescue DP"
         if r == "power":
-            return "OK to cycle power" if self.armed == r else "Slot power"
+            return ui.press(C="power cycle") if self.armed == r else "Slot power"
+        if r == "colours":
+            return "Colours: " + look.NAMES[look.which()]
         if r == "card":
             card = cards.choice.look()[1]
             return "Card: " + (card.title if card else "choose")
@@ -781,6 +785,8 @@ class SettingsTile(ListTile):
                 link.delay_us = us
             if link.driver:
                 link.driver.delay_us = us
+        elif r == "colours":
+            look.change(d)
         elif r == "slot":
             link.close()  # the pins belong to the old slot
             link.port = (link.port - 1 + d) % 6 + 1
@@ -860,6 +866,8 @@ class SettingsTile(ListTile):
         self.armed = None
         if r == "card":
             app.ask_card(lambda: None, True)
+        elif r == "colours":
+            look.change(1)
         elif r == "check":
             self._start_check(app)
 
@@ -872,7 +880,7 @@ class SettingsTile(ListTile):
             colour = ui.OK if ok else ui.WARN if ok is False else ui.MUTED
             ui.text(ctx, text, 0, -38 + k * 20, colour)
         if self.check is None:
-            ui.text(ctx, "Cancel to close", 0, 78, ui.MUTED)
+            ui.text(ctx, ui.press(F="close"), 0, 78, ui.MUTED)
 
 
 TILES = [ConnectTile(), FlashTile(), AvrFlashTile(), FilesTile(), MemoryTile(), CoreTile(), SerialTile(),

@@ -189,6 +189,7 @@ class ListTile(Tile):
     """A tile that is a short list of actions. LEFT/RIGHT adjust the highlighted row."""
     ROW_Y = -34
     ROW_H = 24
+    SHOWN = 5    # rows on the screen; a longer list scrolls
 
     def __init__(self):
         self.cur = 0
@@ -207,6 +208,7 @@ class ListTile(Tile):
 
     def update(self, app, b, delta):
         n = len(self.rows(app))
+        self.cur = min(self.cur, n - 1)     # a row can go: a card was taken out
         if b.pressed("DOWN"):
             self.cur = (self.cur + 1) % n
         elif b.pressed("UP"):
@@ -219,11 +221,15 @@ class ListTile(Tile):
             self.adjust(app, self.cur, -1)
 
     def draw(self, app, ctx):
-        ui.icon(ctx, self.key, 0, -70, 16, self.colour)
+        ui.icon(ctx, self.key, 0, -64, 12, self.colour)
         rows = self.rows(app)
-        h = self.ROW_H if len(rows) < 6 else 20
-        for i, label in enumerate(rows):
-            y = self.ROW_Y + i * h
+        top = max(0, min(self.cur - self.SHOWN // 2, len(rows) - self.SHOWN))
+        for i in range(top, min(top + self.SHOWN, len(rows))):
+            label, y = rows[i], self.ROW_Y + (i - top) * self.ROW_H
             if i == self.cur:
-                ctx.rgb(*ui.DIM).rectangle(-90, y - h / 2 + 1, 180, h - 2).fill()
-            ui.text(ctx, ui.clip(label, 22), 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+                ui.picked(ctx, -90, y - 11, 180, 22)
+            ui.text(ctx, label, 0, y, ui.PICKED if i == self.cur else ui.MUTED)
+        if top > 0:
+            ui.more(ctx, 98, self.ROW_Y, True)
+        if top + self.SHOWN < len(rows):
+            ui.more(ctx, 98, self.ROW_Y + 4 * self.ROW_H - 6, False)

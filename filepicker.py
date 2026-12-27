@@ -317,8 +317,8 @@ class FilesTile(Tile):
         else:   # green when the connected chip can take it, amber with the reason when it cannot
             ok, text = self.verdict
             ui.text(ctx, ui.clip(text, 28), 0, 40, ui.OK if ok else ui.WARN)
-        ui.text(ctx, "OK to confirm", 0, 58, ui.TEXT)
-        ui.text(ctx, "Cancel to go back", 0, 75, ui.MUTED)
+        ui.text(ctx, ui.press(C="use it"), 0, 58, ui.TEXT)
+        ui.text(ctx, ui.press(F="back"), 0, 75, ui.MUTED)
 
     def draw(self, app, ctx):
         if self.pending:
@@ -338,9 +338,9 @@ class FilesTile(Tile):
             label, full, is_dir, _size = p.entries[i]
             y = -46 + r * 22
             if i == p.cur:
-                ctx.rgb(*ui.DIM).rectangle(-92, y - 10, 184, 20).fill()
+                ui.picked(ctx, -92, y - 10, 184, 20)
             mark = "/" if is_dir else ("*" if full == app.selected else " ")
-            colour = self.colour if is_dir else ui.TEXT
+            colour = ui.PICKED if i == p.cur else self.colour if is_dir else ui.TEXT
             ui.text(ctx, ("* " if mark == "*" else "") + label + ("/" if is_dir else ""), -84, y, colour, align="l",
                     tail=0 if is_dir or label != full.rsplit("/", 1)[-1] else 7)
         cur = p.current()

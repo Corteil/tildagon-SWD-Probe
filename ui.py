@@ -4,6 +4,8 @@ Everything draws with the origin at the centre of the 240x240 round display.
 """
 import math
 
+from . import look
+
 try:
     from app_components.tokens import small_font_size, label_font_size
 except ImportError:  # off the badge (tests)
@@ -11,12 +13,36 @@ except ImportError:  # off the badge (tests)
 
 tiny_font_size = small_font_size * 0.8  # status line, toast, dense lists
 TAU = 2 * math.pi
-TEXT = (1, 1, 1)
-MUTED = (0.62, 0.62, 0.68)
-DIM = (0.2, 0.2, 0.26)
-OK = (0.2, 0.9, 0.4)
-WARN = (1.0, 0.7, 0.1)
-BAD = (1.0, 0.3, 0.3)
+# Names of colours in look.py, which has them for each of the three sets. A tile's own colour is (r, g, b).
+TEXT, MUTED, DIM, PICKED, OK, WARN, BAD = "TEXT", "MUTED", "DIM", "ACCENT", "OK", "WARN", "BAD"
+TRACK = "TRACK"   # the empty part of a progress bar
+inputs = None     # the shared buttons, once the app runs
+
+
+def colour(c):
+    if c == TRACK:
+        return (0.35, 0.35, 0.35) if look.which() == 1 else look.colour(DIM)
+    if isinstance(c, str):
+        return look.colour(c)
+    return look.colour(TEXT) if look.which() == 1 else c     # high contrast has no tile colours
+
+
+def press(**does):
+    """press(C="choose"): "C: choose", or "Enter: choose" after a press on a keyboard."""
+    if inputs is None:
+        return "  ".join(["%s: %s" % (k, does[k]) for k in sorted(does)])
+    return inputs.hint(**does)
+
+
+def picked(ctx, x, y, w, h):
+    """The bar behind the picked line."""
+    ctx.rgb(*colour(DIM)).rectangle(x, y, w, h).fill()
+
+
+def more(ctx, x, y, up):
+    """A small triangle: the list goes on this way."""
+    d = -5 if up else 5
+    ctx.rgb(*colour(MUTED)).move_to(x - 6, y - d).line_to(x + 6, y - d).line_to(x, y + d).close_path().fill()
 
 
 def clip(s, n):  # fixed-length shortening; text() already fits to the screen edge
@@ -54,7 +80,7 @@ def text(ctx, s, x, y, rgb=TEXT, size=None, align="c", tail=0):
         s = fit(ctx, s, chord / 2 - x, tail)   # from x to the right edge of the chord
     else:
         s = fit(ctx, s, chord - 2 * abs(x), tail)
-    ctx.rgb(*rgb).move_to(x, y).text(s)
+    ctx.rgb(*colour(rgb)).move_to(x, y).text(s)
 
 
 def toast(ctx, msg, rgb=WARN):
@@ -74,34 +100,34 @@ def toast(ctx, msg, rgb=WARN):
 def bar(ctx, x, y, w, h, frac, rgb):
     """Horizontal progress bar with its left edge at x."""
     frac = max(0.0, min(1.0, frac))
-    ctx.rgb(*DIM).rectangle(x, y, w, h).fill()
+    ctx.rgb(*colour(TRACK)).rectangle(x, y, w, h).fill()
     if frac > 0:
-        ctx.rgb(*rgb).rectangle(x, y, w * frac, h).fill()
+        ctx.rgb(*colour(rgb)).rectangle(x, y, w * frac, h).fill()
 
 
 def ring(ctx, frac, rgb, r=112, width=8):
     """Progress ring round the edge of the display, starting at the top."""
     frac = max(0.0, min(1.0, frac))
     ctx.line_width = width
-    ctx.rgb(*DIM).arc(0, 0, r, 0, TAU, 0).stroke()
+    ctx.rgb(*colour(TRACK)).arc(0, 0, r, 0, TAU, 0).stroke()
     if frac > 0:
-        ctx.rgb(*rgb).arc(0, 0, r, -TAU / 4, -TAU / 4 + TAU * frac, 0).stroke()
+        ctx.rgb(*colour(rgb)).arc(0, 0, r, -TAU / 4, -TAU / 4 + TAU * frac, 0).stroke()
 
 
 def dots(ctx, n, i, y, rgb):
     gap = 14
     x0 = -gap * (n - 1) / 2
     for k in range(n):
-        ctx.rgb(*(rgb if k == i else DIM)).arc(x0 + k * gap, y, 4 if k == i else 2.5, 0, TAU, 0).fill()
+        ctx.rgb(*colour(rgb if k == i else TRACK)).arc(x0 + k * gap, y, 4 if k == i else 2.5, 0, TAU, 0).fill()
 
 
 def chevron(ctx, x, y, direction, rgb=MUTED):
     ctx.line_width = 3
-    ctx.rgb(*rgb).move_to(x - 5 * direction, y - 9).line_to(x + 5 * direction, y).line_to(x - 5 * direction, y + 9).stroke()
+    ctx.rgb(*colour(rgb)).move_to(x - 5 * direction, y - 9).line_to(x + 5 * direction, y).line_to(x - 5 * direction, y + 9).stroke()
 
 
 def header(ctx, link):
-    text(ctx, link.label(), 0, -92, link.colour(), tiny_font_size)
+    text(ctx, link.label(), 0, -92, link.colour(), look.tiny())
 
 
 # --- icons ---------------------------------------------------------------
@@ -119,11 +145,13 @@ def _plug(ctx, cx, cy, s):
 
 
 def _flash(ctx, cx, cy, s):
-    _line(ctx, cx, cy - s, cx, cy - 0.1 * s)
-    ctx.move_to(cx - 0.35 * s, cy - 0.4 * s).line_to(cx, cy - 0.05 * s).line_to(cx + 0.35 * s, cy - 0.4 * s).stroke()
-    ctx.rectangle(cx - 0.8 * s, cy + 0.15 * s, 1.6 * s, 0.8 * s).stroke()
-    for k in (-0.4, 0, 0.4):
-        _line(ctx, cx + k * s, cy + 0.95 * s, cx + k * s, cy + 1.15 * s)
+    """An arrow down to a chip, with its legs on both sides."""
+    _line(ctx, cx, cy - s, cx, cy - 0.25 * s)
+    ctx.move_to(cx - 0.35 * s, cy - 0.55 * s).line_to(cx, cy - 0.2 * s).line_to(cx + 0.35 * s, cy - 0.55 * s).stroke()
+    ctx.rectangle(cx - 0.6 * s, cy + 0.2 * s, 1.2 * s, 0.85 * s).stroke()
+    for k in (0.38, 0.625, 0.87):
+        _line(ctx, cx - 0.9 * s, cy + k * s, cx - 0.6 * s, cy + k * s)
+        _line(ctx, cx + 0.6 * s, cy + k * s, cx + 0.9 * s, cy + k * s)
 
 
 def _folder(ctx, cx, cy, s):
@@ -171,5 +199,5 @@ ICONS = {
 
 def icon(ctx, name, cx, cy, s, rgb):
     ctx.line_width = max(2, s / 9)
-    ctx.rgb(*rgb)
+    ctx.rgb(*colour(rgb))
     ICONS[name](ctx, cx, cy, s)

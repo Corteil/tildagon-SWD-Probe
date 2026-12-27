@@ -96,7 +96,7 @@ On the badge this was developed on, the SD card appears only after a hard reset.
 | `filepicker.py` | The Files tile and the file browser |
 | `pincheck.py` | The Pin check |
 | `cards.py`, `keys.py` | Which SD card to save to, and the buttons |
-| `inputs.py`, `sdcards.py`, `label.py` | Shared by several apps: copies from tildagon-app-kit, not to be changed here |
+| `inputs.py`, `look.py`, `sdcards.py`, `label.py` | Shared by several apps: copies from tildagon-app-kit, not to be changed here |
 | `swd_rp2350.py` | SWD driver: bit-bang through the ESP32-S3 GPIO registers, debug port and memory access, core control |
 | `flash_rp2350.py` | RP2350 flashing, and the parts shared with the RP2040 (size detection, stages, verify) |
 | `flash_rp2040.py` | RP2040 flashing |

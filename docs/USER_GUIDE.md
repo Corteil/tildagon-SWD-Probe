@@ -42,7 +42,9 @@ If you put the proto hexpansion in another slot, set the slot number in **Settin
 
 ## Controls
 
-The badge's six edge buttons are called **UP, DOWN, LEFT, RIGHT, OK** (confirm) and **CANCEL**.
+The badge's six edge buttons are called **UP** (A), **DOWN** (D), **LEFT** (E), **RIGHT** (B), **OK** (C)
+and **CANCEL** (F) in this guide. The screen shows the letter: `C: choose`. After a press on a keyboard it
+shows the key instead: `Enter: choose`.
 
 - On the **carousel** (the screen with the big icon), LEFT and RIGHT move between the seven tiles and wrap
   round. OK opens a tile. CANCEL sends the app to the background.
@@ -50,12 +52,13 @@ The badge's six edge buttons are called **UP, DOWN, LEFT, RIGHT, OK** (confirm) 
   rows that show `< ... >`. CANCEL goes back one level and, on the top level of a tile, returns to the carousel.
 - A **USB keyboard** works like the buttons (arrow keys, Enter, Escape), types into text boxes, and in the
   file browser a letter jumps to the next file starting with it.
+- A small triangle beside a list means that it goes on that way.
 
 The **top line** of every screen shows the target and its state: `no link`, `RP2350 running`,
 `RP2040 halted` and so on. Short messages appear as a pop-up at the bottom for a couple of seconds.
 
 Some actions that change or erase things need **a second OK** to confirm: the row changes to read
-`OK to confirm ...` first.
+`C: ...` first, and does it on a second OK.
 
 ---
 
@@ -229,6 +232,8 @@ It does not erase the flash.
   `target TX on HS_H, swap in Serial`), or `UART: silent` if the target is not sending anything. Silence is
   normal for firmware that does not print.
 - **LEDs**: lights green, blue, white in turn.
+
+**Colours.** Normal, High contrast or Colour blind. It is one setting for all the apps that have it.
 
 **Card.** Only shown with more than one SD card in: the card that recordings, snapshots and backups are
 saved to. If that card is taken out and there are still several, the app asks again.

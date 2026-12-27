@@ -46,7 +46,7 @@ class Ctx:
         self.said = []
 
     def text_width(self, s):
-        return len(s) * self.font_size * 0.5
+        return len(s) * self.font_size * 0.46
 
     def text(self, s):
         self.said.append(s)
@@ -83,7 +83,7 @@ mod("settings", get=lambda k, d=None: SET.get(k, d), set=SET.__setitem__, save=l
 mod("app", App=App)
 mod("app_components")
 mod("app_components.dialog", TextDialog=object)
-mod("app_components.tokens", clear_background=lambda c: None, small_font_size=13.5, label_font_size=19.0)
+mod("app_components.tokens", clear_background=lambda c: None, small_font_size=18.2, label_font_size=26)
 mod("events")
 mod("events.input", ButtonDownEvent=Down, ButtonUpEvent=Up, BUTTON_TYPES=T)
 mod("system")
@@ -208,8 +208,10 @@ assert flash_avr.backup_folders()[:2] == ["/sdcard_6_2" + tail, "/sdcard_5" + ta
 press("CANCEL"), press("CANCEL")
 app.index = 6
 press("CONFIRM")
-assert "Card: WORK (6_2)" in shown(), shown()
-press("UP"), press("CONFIRM")
+assert "SWD max" in shown() and "Colours: Normal" in shown() and "Card:" not in shown()   # five lines at a time
+press("UP")
+assert "Card: WORK (6_2)" in shown() and "Colours: Normal" in shown(), shown()
+press("CONFIRM")
 assert "Save to which card?" in shown() and "Now: WORK (6_2)" in shown()
 press("UP")
 assert "Now: WORK (6_2)" in shown()                 # moving doesn't choose
@@ -219,7 +221,22 @@ press("CONFIRM"), press("UP"), press("CONFIRM")
 assert "Card: Card 5" in shown(), shown()
 MOUNTS[:] = ["/sdcard_5"]
 run(100)
-assert "Card:" not in shown()
+assert "Card:" not in shown() and app.active.cur == 5          # its line has gone, and the bar isn't lost
+press("UP"), press("UP"), press("RIGHT")
+for app.active.cur in range(5):                              # its longest name fits, wherever the list is
+    assert app.active.cur == 4 or "Colours: High contrast" in shown(), app.active.cur
+app.active.cur = 3
+assert "Colours: High contrast" in shown() and SET["app_colours"] == "contrast"
+for t in app.tiles + [app.tile("files")]:                       # every page draws in every set
+    for _ in range(3):
+        press("RIGHT")
+        was, app.active = app.active, t
+        shown()
+        app.active = was
+SET["app_colours"] = "colourblind"                              # changed by another app meanwhile
+NOW[0] += 5000
+run(700)
+assert "Colours: Colour blind" in shown()
 app.active.cur = 0
 press("DOWN")
 assert app.active.cur == 1

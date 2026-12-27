@@ -124,7 +124,7 @@ class AvrFlashTile(Tile):
             ui.ring(ctx, (self.stage + self.frac) / len(self.STAGES), self.colour)
         elif self.result:
             ui.ring(ctx, 1.0, ui.OK if self.result[0] else ui.BAD)
-        ui.icon(ctx, self.key, 0, -62, 16, self.colour)
+        ui.icon(ctx, self.key, 0, -65, 14, self.colour)
         name = app.selected.rsplit("/", 1)[-1] if app.selected else "no file chosen"
         ui.text(ctx, name, 0, -30, ui.TEXT if app.selected else ui.MUTED, tail=7)
         if self.gen is not None:
@@ -134,7 +134,7 @@ class AvrFlashTile(Tile):
             if self._writing():
                 ui.text(ctx, "Don't unplug", 0, 44, ui.WARN)
             else:
-                ui.text(ctx, "Cancel to stop", 0, 44, ui.MUTED)
+                ui.text(ctx, ui.press(F="stop"), 0, 44, ui.MUTED)
         elif self.result:
             ok, text = self.result
             ui.text(ctx, "Done" if ok else "Failed", 0, 0, ui.OK if ok else ui.BAD, ui.label_font_size)
@@ -143,8 +143,8 @@ class AvrFlashTile(Tile):
             for i, label in enumerate(("Choose file", "Start")):
                 y = -2 + i * 24
                 if i == self.cur:
-                    ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
-                ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+                    ui.picked(ctx, -70, y - 11, 140, 22)
+                ui.text(ctx, label, 0, y, ui.PICKED if i == self.cur else ui.MUTED)
             ui.text(ctx, "Backs up first. Then", 0, 50, ui.MUTED, ui.tiny_font_size)
             ui.text(ctx, "puts its settings back too" if self.restores else "erases the settings too", 0, 66,
                     ui.MUTED, ui.tiny_font_size)
@@ -238,7 +238,7 @@ class BackupTile(Tile):
             ui.ring(ctx, frac, self.colour)
             ui.text(ctx, "%d%%" % int(frac * 100), 0, -10, ui.TEXT, ui.label_font_size * 1.5)
             ui.text(ctx, what, 0, 24, self.colour)
-            ui.text(ctx, "Cancel to stop", 0, 60, ui.MUTED)
+            ui.text(ctx, ui.press(F="stop"), 0, 60, ui.MUTED)
             return
         ui.icon(ctx, self.key, 0, -66, 14, self.colour)
         if self.result:
@@ -248,13 +248,13 @@ class BackupTile(Tile):
             ui.text(ctx, name or "unknown firmware", 0, -10)
             ui.text(ctx, stem, 0, 14, ui.TEXT, ui.tiny_font_size, tail=6)
             ui.text(ctx, "in " + place(folder), 0, 34, ui.MUTED, ui.tiny_font_size)
-            ui.text(ctx, "OK to do it again", 0, 66, ui.MUTED)
+            ui.text(ctx, ui.press(C="again"), 0, 66, ui.MUTED)
             return
         for i, label in enumerate(("Back up now", "Restore")):
             y = -14 + i * 24
             if i == self.cur:
-                ctx.rgb(*ui.DIM).rectangle(-70, y - 11, 140, 22).fill()
-            ui.text(ctx, label, 0, y, ui.TEXT if i == self.cur else ui.MUTED)
+                ui.picked(ctx, -70, y - 11, 140, 22)
+            ui.text(ctx, label, 0, y, ui.PICKED if i == self.cur else ui.MUTED)
         ui.text(ctx, ("Flash, EEPROM and fuses", "Flash and EEPROM")[self.cur], 0, 44, ui.MUTED, ui.tiny_font_size)
 
 
@@ -334,14 +334,14 @@ class AvrMemoryTile(Tile):
                 return
 
     def draw(self, app, ctx):
-        ui.icon(ctx, self.key, 0, -70, 12, self.colour)
+        ui.icon(ctx, self.key, 0, -66, 10, self.colour)
         if self.rows is None:
             ui.text(ctx, "connect first", 0, 0, ui.MUTED)
             return
         for r, (label, data) in enumerate(self.rows):
             ui.text(ctx, label + "  " + " ".join(["%02X" % x for x in data]), 0, -42 + r * 18,
                     ui.TEXT if r == 0 else ui.MUTED, ui.tiny_font_size * 0.85)
-        ui.text(ctx, "OK to enter address", 0, 74, ui.MUTED)
+        ui.text(ctx, ui.press(C="address"), 0, 74, ui.MUTED)
 
 
 class FusesTile(Tile):
@@ -409,7 +409,7 @@ class FusesTile(Tile):
             fuses = now
         else:
             fuses = PRESETS[self.cur - 1][1:]
-            ui.text(ctx, PRESETS[self.cur - 1][0], 0, -44, self.colour, ui.label_font_size)
+            ui.text(ctx, PRESETS[self.cur - 1][0], 0, -44, self.colour, ui.label_font_size * 0.8)
         if fuses is None:
             ui.text(ctx, "connect first", 0, -4, ui.MUTED)
         else:
@@ -419,7 +419,7 @@ class FusesTile(Tile):
                 ui.text(ctx, line, 0, -20 + k * 18, ui.WARN if line != old[k] else ui.TEXT)
             ui.text(ctx, "L %02X  H %02X  E %02X" % tuple(fuses), 0, 36, ui.MUTED)
         if self.armed:
-            ui.text(ctx, ("OK to change the fuses", "Sure? OK to write")[self.armed - 1], 0, 58, ui.WARN)
-            ui.text(ctx, "Cancel to leave them", 0, 76, ui.MUTED, ui.tiny_font_size)
+            ui.text(ctx, (ui.press(C="change the fuses"), "Sure? " + ui.press(C="write"))[self.armed - 1], 0, 58, ui.WARN)
+            ui.text(ctx, ui.press(F="leave them"), 0, 76, ui.MUTED, ui.tiny_font_size)
         else:
-            ui.text(ctx, "OK to choose" if self.cur else "up/down: presets", 0, 58, ui.MUTED)
+            ui.text(ctx, ui.press(C="choose") if self.cur else "Up/down: presets", 0, 58, ui.MUTED)
